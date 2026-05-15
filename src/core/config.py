@@ -1,10 +1,12 @@
 import os
+import shlex
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 TEMP_DIR: Path = Path("temp")
 BUILD_DIR: Path = Path("build")
+CONFIG_PATH: Path = Path("config.toml")
 SOURCES: tuple[str, ...] = ("archive", "apkmirror", "uptodown")
 VALID_ARCHES: frozenset[str] = frozenset({"both", "all", "arm64-v8a", "arm-v7a", "x86_64", "x86"})
 
@@ -26,12 +28,10 @@ class AppEntry:
     arch: str
     dpi: str
     version: str
-    uptodown_dlurl: str | None
-    apkmirror_dlurl: str | None
-    archive_dlurl: str | None
-    patcher_args: str
-    included_patches: str
-    excluded_patches: str
+    dl_urls: dict[str, str]
+    patcher_args: list[str]
+    included_patches: list[str]
+    excluded_patches: list[str]
     exclusive_patches: bool
     patches_source: str
     cli_source: str
@@ -41,13 +41,16 @@ class AppEntry:
 
     @property
     def dl_from(self) -> str | None:
-        return next((src for src in SOURCES if getattr(self, f"{src}_dlurl") is not None), None)
+        return next(iter(self.dl_urls), None)
 
 def load_toml(path: Path) -> dict[str, object]:
     if path.suffix != ".toml":
         raise ValueError(f"Only .toml config files are supported, got: '{path}'")
-    with path.open("rb") as fh:
-        return tomllib.load(fh)
+    try:
+        with path.open("rb") as fp:
+            return tomllib.load(fp)
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"Config file '{path}' is not valid UTF-8: {exc}") from exc
 
 def parse_config(data: dict[str, object]) -> Config:
     return Config(
@@ -68,6 +71,13 @@ def parse_app_entries(data: dict[str, object], main: Config) -> list[AppEntry]:
         if (arch := str(t.get("arch", "all"))) not in VALID_ARCHES:
             raise ValueError(f"Wrong arch '{arch}' for '{table_name}'")
 
+        dl_urls = {src: url for src in SOURCES if (url := _clean_dlurl(t.get(f"{src}-dlurl")))}
+        inc_raw = str(t.get("included-patches", ""))
+        exc_raw = str(t.get("excluded-patches", ""))
+        for name, raw in (("included-patches", inc_raw), ("excluded-patches", exc_raw)):
+            if raw and "'" not in raw:
+                raise ValueError(f"Patch names inside {name} for '{table_name}' must be quoted")
+
         entries.append(AppEntry(
             table=table_name,
             app_name=str(t.get("app-name", table_name)),
@@ -75,12 +85,10 @@ def parse_app_entries(data: dict[str, object], main: Config) -> list[AppEntry]:
             arch=arch,
             dpi=str(t.get("dpi", "")),
             version=str(t.get("version", "auto")),
-            uptodown_dlurl=_clean_dlurl(t.get("uptodown-dlurl")),
-            apkmirror_dlurl=_clean_dlurl(t.get("apkmirror-dlurl")),
-            archive_dlurl=_clean_dlurl(t.get("archive-dlurl")),
-            patcher_args=str(t.get("patcher-args", "")),
-            included_patches=str(t.get("included-patches", "")),
-            excluded_patches=str(t.get("excluded-patches", "")),
+            dl_urls=dl_urls,
+            patcher_args=shlex.split(str(t.get("patcher-args", ""))),
+            included_patches=shlex.split(inc_raw),
+            excluded_patches=shlex.split(exc_raw),
             exclusive_patches=_parse_bool(t.get("exclusive-patches", False), "exclusive-patches"),
             patches_source=str(t.get("patches-source", main.patches_source)),
             cli_source=str(t.get("cli-source", main.cli_source)),
@@ -97,9 +105,7 @@ def _parse_bool(value: object, field: str) -> bool:
     match value:
         case bool():
             return value
-        case str() as v if v.lower() == "true":
-            return True
-        case str() as v if v.lower() == "false":
-            return False
+        case str() as v if v.lower() in ("true", "false"):
+            return v.lower() == "true"
         case _:
             raise ValueError(f"'{value}' is not a valid option for '{field}': only true or false is allowed")

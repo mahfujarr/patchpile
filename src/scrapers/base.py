@@ -2,8 +2,18 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
 from src.core.network import NetworkManager
 
+
+def parse_html(html: str) -> BeautifulSoup:
+    return BeautifulSoup(html, "html.parser")
+
+@dataclass(slots=True, frozen=True)
+class AppMetadata:
+    pkg_name: str
+    versions: list[str]
 
 @dataclass(slots=True, frozen=True)
 class DownloadResult:
@@ -15,15 +25,7 @@ class BaseScraper(ABC):
         self.net = net
 
     @abstractmethod
-    def fetch_metadata(self, url: str) -> None:
-        pass
-
-    @abstractmethod
-    def get_pkg_name(self) -> str:
-        pass
-
-    @abstractmethod
-    def get_versions(self, allow_beta: bool = False) -> list[str]:
+    def fetch_metadata(self, url: str) -> AppMetadata:
         pass
 
     @abstractmethod

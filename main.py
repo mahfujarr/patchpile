@@ -1,13 +1,23 @@
-import shutil
-import sys
 import os
+import re
+import shutil
 import signal
+import subprocess
+import sys
+import threading
 from pathlib import Path
 
 from src.core.builder import run_build
-from src.core.config import BUILD_DIR, TEMP_DIR, VALID_ARCHES, load_toml, parse_config
+from src.core.config import (
+    BUILD_DIR,
+    CONFIG_PATH,
+    TEMP_DIR,
+    VALID_ARCHES,
+    load_toml,
+    parse_config,
+)
 from src.core.gh_utils import combine_logs, get_matrix
-from src.core.logger import BuildAbortError, abort, epr, pr
+from src.core.logger import abort, epr, pr
 from src.core.network import NetworkError, NetworkManager
 from src.core.patcher import PatcherError
 from src.core.prebuilts import PrebuiltsError
@@ -15,23 +25,32 @@ from src.scrapers.apkmirror import APKMirrorError
 from src.scrapers.archive import ArchiveError
 from src.scrapers.uptodown import UptodownError
 
-CONFIG_PATH: Path = Path("config.toml")
 _KNOWN_ERRORS = (NetworkError, PrebuiltsError, PatcherError, APKMirrorError, ArchiveError, UptodownError)
+_shutting_down = threading.Event()
 
 def _load_dotenv(path: Path = Path(".env")) -> None:
-    if not path.exists():
+    if not path.is_file():
         return
+
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = value
+        if (key := key.strip()) and key not in os.environ:
+            os.environ[key] = value.strip().strip('"\'')
+
+def _require_java(min_version: int = 21) -> None:
+    if not shutil.which("java"):
+        abort(f"Java not found. Please install Java {min_version} or higher")
+    result = subprocess.run(["java", "-version"], capture_output=True, text=True)
+    if not (match := re.search(r'version "(\d+)', result.stderr)):
+        abort("Could not determine Java version")
+    if (version := int(match.group(1))) < min_version:
+        abort(f"Java {version} found, but Java {min_version}+ is required")
 
 def _build(target_app: str | None = None, arch_override: str | None = None) -> int:
+    _require_java()
     try:
         data = load_toml(CONFIG_PATH)
     except FileNotFoundError:
@@ -51,59 +70,58 @@ def _build(target_app: str | None = None, arch_override: str | None = None) -> i
 
     with NetworkManager() as net:
         success = run_build(data, main_cfg, net, target_app=target_app, arch_override=arch_override)
-
     return 0 if success else 1
 
-def _clean() -> int:
+def _clear() -> int:
     for directory in (TEMP_DIR, BUILD_DIR):
         if directory.exists():
             shutil.rmtree(directory)
             pr(f"Removed '{directory}'")
         else:
             pr(f"'{directory}' already clean")
+    if (build_md := Path("build.md")).exists():
+        build_md.unlink()
+        pr("Removed 'build.md'")
     return 0
 
+def _sigint_handler(sig: int, frame: object) -> None:
+    if _shutting_down.is_set():
+        return
+    _shutting_down.set()
+    epr("Interrupted by user")
+    for tmp in TEMP_DIR.rglob("tmp*"):
+        shutil.rmtree(tmp, ignore_errors=True)
+    for ks in TEMP_DIR.glob("*.keystore"):
+        ks.unlink(missing_ok=True)
+    os._exit(130)
+
 def main() -> None:
-    def _sigint_handler(sig: int, frame: object) -> None:
-        epr("Interrupted by user")
-        for tmp in TEMP_DIR.rglob("tmp.*"):
-            shutil.rmtree(tmp, ignore_errors=True)
-        os._exit(130)
-
     signal.signal(signal.SIGINT, _sigint_handler)
-
     _load_dotenv()
-    argv = sys.argv[1:]
+
     try:
-        match argv:
+        match sys.argv[1:]:
             case []:
                 sys.exit(_build())
-            case ["get-matrix"]:
-                get_matrix()
-            case ["get-matrix", source]:
-                get_matrix(source=source)
-            case ["clean"]:
-                sys.exit(_clean())
-            case ["combine-logs"]:
-                combine_logs()
-            case ["combine-logs", logs_dir]:
-                combine_logs(logs_dir=Path(logs_dir))
-            case [target]:
-                sys.exit(_build(target_app=target))
-            case [target, arch] if arch in VALID_ARCHES:
-                sys.exit(_build(target_app=target, arch_override=arch))
+            case ["get-matrix", *source]:
+                if os.getenv("GITHUB_ACTIONS") != "true":
+                    abort("'get-matrix' is only available in GitHub Actions")
+                get_matrix(source[0] if source else "morphe")
+            case ["clear"]:
+                sys.exit(_clear())
+            case ["combine-logs", *dir]:
+                if os.getenv("GITHUB_ACTIONS") != "true":
+                    abort("'combine-logs' is only available in GitHub Actions")
+                combine_logs(logs_dir=Path(dir[0] if dir else "logs"))
+            case [target, *rest] if not rest or rest[0] in VALID_ARCHES:
+                sys.exit(_build(target_app=target, arch_override=rest[0] if rest else None))
             case [_, arch]:
-                epr(f"Unknown arch '{arch}'. Valid: {', '.join(sorted(VALID_ARCHES))}")
-                sys.exit(1)
+                abort(f"Unknown arch '{arch}'. Valid: {', '.join(sorted(VALID_ARCHES))}")
             case _:
-                epr(f"Unknown command: {' '.join(argv)}")
-                epr("Usage: main.py [target] [arch] | get-matrix [source] | clean | combine-logs [dir]")
-                sys.exit(1)
-    except BuildAbortError:
-        sys.exit(1)
+                epr(f"Unknown command: {' '.join(sys.argv[1:])}")
+                abort("Usage: main.py [target] [arch] | clear")
     except _KNOWN_ERRORS as exc:
-        epr(str(exc))
-        sys.exit(1)
+        abort(str(exc))
 
 if __name__ == "__main__":
     main()
