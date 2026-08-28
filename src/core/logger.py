@@ -16,15 +16,15 @@ import sys
 from typing import Never
 
 IS_GITHUB = os.getenv("GITHUB_ACTIONS") == "true"
-_interrupted = False
+INTERRUPTED = False
 
 
 def is_interrupted() -> bool:
-    return _interrupted
+    return INTERRUPTED
 
 def mark_interrupted() -> None:
-    global _interrupted
-    _interrupted = True
+    global INTERRUPTED
+    INTERRUPTED = True
 
 def _log(color: str, symbol: str, msg: str, gh_level: str | None = None) -> None:
     if IS_GITHUB and gh_level:

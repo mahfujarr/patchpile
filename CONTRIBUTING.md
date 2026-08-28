@@ -1,13 +1,35 @@
+## [nvbangg/builder-for-morphe](https://github.com/nvbangg/builder-for-morphe)
+
 <div align="center">
-<a href="#-features"><img src="https://readme-typing-svg.demolab.com/?font=Google+Sans&size=25&pause=1000&color=4500FF&center=true&vCenter=true&random=false&width=550&lines=%F0%9F%93%A6+Pre-built+APKs+from+various+patch+sources"></a>
-
-[![Build Status](https://img.shields.io/github/actions/workflow/status/krvstek/uni-apks/ci.yml?style=flat-square&logo=githubactions&logoColor=%23FFFFFF&label=Build%20Status&color=%234500FF)](https://github.com/krvstek/uni-apks/actions/workflows/ci.yml)   [![Python 3.13](https://img.shields.io/badge/Python-3.13+-4500FF?style=flat-square&logo=python&logoColor=%23FFFFFF)](https://www.python.org/downloads/)   [![Telegram](https://img.shields.io/badge/Telegram-Channel-4500FF?style=flat-square&logo=telegram&logoColor=%23FFFFFF)](https://t.me/uni_apks)
-<br>
-[![Downloads](https://img.shields.io/github/downloads/krvstek/uni-apks/total?style=flat-square&logo=simpleanalytics&logoColor=%23FFFFFF&label=Downloads&color=%234500FF)](https://github.com/krvstek/uni-apks#-list-of-apps-in-this-repository)   [![Views](https://hitscounter.dev/api/hit?url=https%3A%2F%2Fgithub.com%2Fkrvstek%2Funi-apks&label=Views&icon=eye-fill&color=%234500ff&message=&style=flat-square&tz=Europe%2FWarsaw)](https://github.com/krvstek/uni-apks#-list-of-apps-in-this-repository)
-<br>
-
 Here you will find a step-by-step technical guide on how to set up your environment, run the patching script, customize the build configuration, and contribute to the project's development.
 </div>
+
+## 🔄 Sync Upstream
+
+The [Sync upstream workflow](../../actions/workflows/sync.yml) keeps your fork up to date with the upstream repository to pull in bug fixes and new features while still preserving your own configuration. It merges new commits automatically or opens a Pull Request if there are unresolvable conflicts.
+
+**[Optional]** You can customize the sync behavior by adding the following variables and secrets to your repository:
+
+| Name | Type | Description | Default |
+|:---:|:---:|:---:|:---:|
+| `IGNORE_SYNC_FILES` | [Variable](../../settings/variables/actions) | Space-separated list of file paths to preserve during sync. Example: `None` to sync everything; `config.toml sig.txt .github/workflows` to not sync workflow changes. | `config.toml sig.txt` |
+| `UPSTREAM_URL` | [Variable](../../settings/variables/actions) | Overrides the upstream repository URL. | *Auto-detects fork parent* |
+| `PAT_TOKEN` | [Secret](../../settings/secrets/actions) | Enables automatic syncing of changes in `.github/workflows/`. | *None* |
+
+<details>
+<summary>How to create and add the <code>PAT_TOKEN</code></summary>
+
+By default, GitHub does not allow syncing changes in workflows, and you will have to `Sync fork` manually. If you still want to automatically sync these changes, you need to follow these steps:
+
+1. Go to [**Fine-grained personal access tokens**](https://github.com/settings/personal-access-tokens) and click `Generate new token`.
+2. Set **Token name** to `PAT_TOKEN`, set an appropriate **Expiration**, and under **Repository access**, select **Only select repositories** and choose your fork.
+3. Grant these **Permissions**: `Contents` (Read and write), `Pull requests` (Read and write), `Workflows` (Read and write).
+4. Click `Generate token` and copy the token value immediately.
+5. In your fork, go to **Settings** → **Secrets and variables** → **Actions** → [**Secrets**](../../settings/secrets/actions) tab.
+6. Click `New repository secret`, name it `PAT_TOKEN`, paste the token, and click `Add secret`.
+</details>
+
+---
 
 ## 💻 Build Locally
 
@@ -21,8 +43,8 @@ Here you will find a step-by-step technical guide on how to set up your environm
 2. 📥 **Installation**:
 
 ```bash
-git clone --depth 1 https://github.com/krvstek/uni-apks.git
-cd uni-apks
+git clone --depth 1 https://github.com/nvbangg/builder-for-morphe.git
+cd builder-for-morphe
 ```
 
 No further setup needed, as `uv` handles the Python environment and dependencies automatically.
@@ -127,18 +149,6 @@ A list of keyword strings to search for in the release notes. If not specified, 
 4. ➕ **Adding a new patch source**:
 
 - Add your app entries to `config.toml` with a `[AppName.patches]` table pointing to your patch repo, and set `brand` accordingly (see the configuration table above for all available options).
-- Add a new job to `.github/workflows/ci.yml` so the CI picks up your brand automatically. Copy the block below and replace every occurrence of `<brand>` with your brand name in **lowercase** (must match the `brand` value set in `config.toml`):
-```yaml
-build-<brand>:
-  name: build (<brand>)
-  needs: check-versions
-  if: contains(fromJson(needs.check-versions.outputs.build_matrix), '<brand>')
-  uses: ./.github/workflows/build.yml
-  with:
-    patch_source: '<brand>'
-    filter_changelog: ${{ inputs.force_build != true }}
-  secrets: inherit
-```
 
 5. 🔑 **Keystore**:
 
@@ -173,7 +183,3 @@ Feature ideas belong in the [Discussions](https://github.com/krvstek/uni-apks/di
 3. **🛠️ Pull Requests**:
 
 Pull requests are welcome. AI-assisted contributions are accepted, but all changes must be manually reviewed before submitting, as you are responsible for every line you put your name on. I reserve the right to reject any contribution that does not align with the project's vision. By submitting a pull request, you agree to license your contribution under the terms of the GNU GPLv3 license.
-
----
-
-<p align="center"><i>Maintained with ❤️ by <a href="https://github.com/krvstek">krvstek</a></i></p>
