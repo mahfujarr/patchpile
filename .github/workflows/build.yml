@@ -2,14 +2,6 @@ name: Build APKs
 on:
   workflow_dispatch:
     inputs:
-      build_mode:
-        description: 'Select build mode'
-        required: true
-        default: 'stable'
-        type: choice
-        options:
-          - stable
-          - dev
       patch_source:
         description: 'Select patch source'
         required: true
@@ -17,15 +9,22 @@ on:
         type: choice
         options:
           - morphe
+          - morphe-dev
           - piko
+          - rushi
+          - hoo-dles
+          - hooman
+          - paresh
+          - de-vanced
+          - tiktok
   workflow_call:
     inputs:
-      build_mode:
-        default: 'stable'
-        type: string
       patch_source:
         default: 'morphe'
         type: string
+      filter_changelog:
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -33,169 +32,187 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.set-matrix.outputs.prerelease }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 1
           submodules: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v8.1.0
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           python-version: "3.13"
           enable-cache: true
+          quiet: true
 
       - name: Install dependencies
         run: uv sync --frozen
 
+      - name: Prepare version and draft release
+        id: version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="$(date +%y.%m.%d)-${{ inputs.patch_source }}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          if gh release view "$VER" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$VER" --draft --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$VER" --draft --title "$VER" --notes "" --repo "$GITHUB_REPOSITORY"
+          fi
+
       - name: Set matrix based on patch source
         id: set-matrix
+        env:
+          FILTER_CHANGELOG: ${{ inputs.filter_changelog }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          matrix="$(uv run main.py get-matrix "${{ inputs.patch_source }}")"
-          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+          RESULT="$(uv run python -m src.scripts.matrix get-matrix '${{ inputs.patch_source }}')"
+          echo "matrix=$(echo "$RESULT" | jq -c '{include}')" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$(echo "$RESULT" | jq -r '.prerelease')" >> "$GITHUB_OUTPUT"
 
   run:
     needs: prepare
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
           submodules: true
 
       - name: Install java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c  # v6.0.0
         with:
           distribution: "temurin"
-          java-version: "25"
+          java-version: "21"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v8.1.0
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           python-version: "3.13"
           enable-cache: true
+          quiet: true
 
       - name: Install dependencies
         run: uv sync --frozen
 
+      - name: Start API Solver in background
+        run: docker run -d -p 8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest
+
       - name: Build APKs
-        run: uv run main.py ${{ matrix.id }} ${{ matrix.arch }}
         env:
-          BUILD_MODE: ${{ inputs.build_mode }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+        run: uv run main.py ${{ matrix.id }} ${{ matrix.arch }}
 
-      - name: Upload APKs as artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: apks-${{ inputs.patch_source }}-${{ matrix.id }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
-          path: ./build/*.apk
-          if-no-files-found: warn
-          retention-days: 1
+      - name: Upload APKs to draft release
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.version }}
+        run: |
+          shopt -s nullglob
+          apks=(./build/*.apk)
+          if [[ ${#apks[@]} -eq 0 ]]; then
+            echo "No APKs to upload, skipping"
+            exit 0
+          fi
+          gh release upload "$TAG" "${apks[@]}" --clobber --repo "$GITHUB_REPOSITORY"
 
-      - name: Upload build log as artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: log-${{ inputs.patch_source }}-${{ matrix.id }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
-          path: build.md
-          if-no-files-found: warn
-          retention-days: 1
+      - name: Upload build log to draft release
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.version }}
+          LABEL: ${{ matrix.id }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
+        run: |
+          [[ -f build.md ]] || exit 0
+          [[ -s build.md ]] || exit 0
+          cp build.md "build-${LABEL}.md"
+          gh release upload "$TAG" "build-${LABEL}.md" --clobber --repo "$GITHUB_REPOSITORY"
 
   release:
-    needs: run
+    needs: [prepare, run]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
           submodules: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v8.1.0
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           python-version: "3.13"
           enable-cache: true
+          quiet: true
 
       - name: Install dependencies
         run: uv sync --frozen
 
-      - name: Check if any artifacts exist
-        id: check_artifacts
-        continue-on-error: true
-        run: |
-          if gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[] | select(.name | startswith("apks-${{ inputs.patch_source }}-")) | .name' | grep -q .; then
-            echo "has_artifacts=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_artifacts=false" >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
+      - name: Check if any APKs were uploaded
+        id: check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Prepare version
-        if: steps.check_artifacts.outputs.has_artifacts == 'true'
-        id: version
+          TAG: ${{ needs.prepare.outputs.version }}
         run: |
-          VER="$(date +%y.%m.%d)"
-          [[ "${{ inputs.build_mode }}" == "dev" ]] && VER="${VER}-pre"
-          VER="${VER}-${{ inputs.patch_source }}"
-          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          has=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(endswith(".apk"))] | length > 0')
+          echo "has_apks=${has}" >> "$GITHUB_OUTPUT"
 
-      - name: Download all APKs
-        if: steps.check_artifacts.outputs.has_artifacts == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          pattern: apks-${{ inputs.patch_source }}-*
-          path: all-apks
-          merge-multiple: true
-
-      - name: Download all logs
-        if: steps.check_artifacts.outputs.has_artifacts == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          pattern: log-${{ inputs.patch_source }}-*
-          path: logs
-
-      - name: Combine logs
-        if: steps.check_artifacts.outputs.has_artifacts == 'true'
-        id: get_output
-        env:
-          TAG: ${{ steps.version.outputs.version }}
-        run: |
-          DELIM="$(openssl rand -hex 8)"
-          echo "BUILD_LOG<<${DELIM}" >> "$GITHUB_OUTPUT"
-          uv run main.py combine-logs logs | sed "s/{TAG}/$TAG/g" >> "$GITHUB_OUTPUT"
-          echo "${DELIM}" >> "$GITHUB_OUTPUT"
-
-      - name: Upload release
-        if: steps.check_artifacts.outputs.has_artifacts == 'true'
+      - name: Download logs from draft release
+        if: steps.check.outputs.has_apks == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.version }}
-          BODY: ${{ steps.get_output.outputs.BUILD_LOG }}
-          IS_PRERELEASE: ${{ inputs.build_mode == 'dev' }}
+          TAG: ${{ needs.prepare.outputs.version }}
         run: |
-          PRERELEASE_FLAG=""
-          if [ "$IS_PRERELEASE" == "true" ]; then
-            PRERELEASE_FLAG="--prerelease"
-          fi
-          
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TAG" --notes "$BODY" $PRERELEASE_FLAG
-            gh release upload "$TAG" all-apks/*.apk --clobber
+          mkdir -p logs
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "build-*.md" --dir logs
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name | startswith("build-")) | .apiUrl' | xargs -I{} gh api --method DELETE "{}"
+
+      - name: Combine logs and finalize release
+        if: steps.check.outputs.has_apks == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          uv run python -m src.scripts.logs combine-logs logs | sed "s/{TAG}/$TAG/g" > final.md
+          if [ "$PRERELEASE" = "true" ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --title "$TAG" --notes-file final.md
           else
-            gh release create "$TAG" all-apks/*.apk --title "$TAG" --notes "$BODY" $PRERELEASE_FLAG
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --title "$TAG" --notes-file final.md
           fi
+
+      - name: Send Telegram notification
+        if: steps.check.outputs.has_apks == 'true' && env.TG_TOKEN != '' && env.TG_CHAT != ''
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+        run: uv run python -m src.scripts.telegram notify '${{ inputs.patch_source }}'
+
+      - name: Delete empty draft if no APKs
+        if: steps.check.outputs.has_apks != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.version }}
+        run: gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes || true

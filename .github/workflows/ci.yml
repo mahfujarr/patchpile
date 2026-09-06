@@ -3,6 +3,12 @@ on:
   schedule:
     - cron: '0 10 * * *'
   workflow_dispatch:
+    inputs:
+      force_build:
+        description: 'Build all apps (skip update check)'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -12,52 +18,51 @@ jobs:
   check-versions:
     runs-on: ubuntu-latest
     outputs:
-      build_morphe: ${{ steps.compare.outputs.build_morphe }}
-      build_piko: ${{ steps.compare.outputs.build_piko }}
+      build_matrix: ${{ steps.get-matrix.outputs.build_matrix }}
     steps:
-      - name: Compare upstream and local release dates
-        id: compare
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          quiet: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Get build matrix
+        id: get-matrix
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for APP in morphe piko; do
-            case "${APP}" in
-              morphe) UPSTREAM_REPO="MorpheApp/morphe-patches" ;;
-              piko) UPSTREAM_REPO="crimera/piko" ;;
-            esac
+          if [ "${{ inputs.force_build }}" = "true" ]; then
+            echo "build_matrix=$(uv run python -m src.scripts.matrix get-matrix-force)" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_matrix=$(uv run python -m src.scripts.matrix get-matrix)" >> "$GITHUB_OUTPUT"
+          fi
 
-            UPSTREAM_DATE=$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq '.published_at' 2>/dev/null || echo "null")
-            OUR_DATE=$(gh api "repos/${{ github.repository }}/releases" --jq "[.[] | select(.tag_name | endswith(\"-${APP}\"))] | first | .published_at // \"null\"" 2>/dev/null || echo "null")
-            BUILD=false
-            if [[ "${OUR_DATE}" == "null" || "${UPSTREAM_DATE}" > "${OUR_DATE}" ]]; then
-              BUILD=true
-            fi
-
-            echo "build_${APP}=${BUILD}" >> "$GITHUB_OUTPUT"
-          done
+      - name: Notify skipped build
+        if: steps.get-matrix.outputs.build_matrix == '[]'
+        run: echo "::notice title=Build Skipped::No new releases detected."
 
       - name: Clear older runs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh run list -L400 --repo "$GITHUB_REPOSITORY" --json databaseId -q '.[].databaseId' | tail -n+91 | xargs -IID gh api "repos/$GITHUB_REPOSITORY/actions/runs/ID" -X DELETE || :
+          gh run list -L400 --repo "$GITHUB_REPOSITORY" --json databaseId -q '.[].databaseId' | tail -n+91 | xargs -IID gh api "repos/$GITHUB_REPOSITORY/actions/runs/ID" -X DELETE || true
 
-  build-morphe:
-    name: build (Morphe)
+  build:
     needs: check-versions
-    if: needs.check-versions.outputs.build_morphe == 'true'
+    if: needs.check-versions.outputs.build_matrix != '[]' && needs.check-versions.outputs.build_matrix != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        patch_source: ${{ fromJSON(needs.check-versions.outputs.build_matrix) }}
     uses: ./.github/workflows/build.yml
     with:
-      patch_source: 'morphe'
-      build_mode: 'stable'
-    secrets: inherit
-
-  build-piko:
-    name: build (Piko)
-    needs: check-versions
-    if: needs.check-versions.outputs.build_piko == 'true'
-    uses: ./.github/workflows/build.yml
-    with:
-      patch_source: 'piko'
-      build_mode: 'stable'
+      patch_source: ${{ matrix.patch_source }}
+      filter_changelog: ${{ inputs.force_build != true }}
     secrets: inherit
