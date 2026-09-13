@@ -54,15 +54,22 @@ jobs:
         run: |
           gh run list -L400 --repo "$GITHUB_REPOSITORY" --json databaseId -q '.[].databaseId' | tail -n+91 | xargs -IID gh api "repos/$GITHUB_REPOSITORY/actions/runs/ID" -X DELETE || true
 
-  build:
+  build-morphe:
+    name: build (Morphe)
     needs: check-versions
-    if: needs.check-versions.outputs.build_matrix != '[]' && needs.check-versions.outputs.build_matrix != ''
-    strategy:
-      fail-fast: false
-      matrix:
-        patch_source: ${{ fromJSON(needs.check-versions.outputs.build_matrix) }}
+    if: contains(fromJson(needs.check-versions.outputs.build_matrix), 'morphe')
     uses: ./.github/workflows/build.yml
     with:
-      patch_source: ${{ matrix.patch_source }}
+      patch_source: 'morphe'
+      filter_changelog: ${{ inputs.force_build != true }}
+    secrets: inherit
+
+  build-piko:
+    name: build (Piko)
+    needs: check-versions
+    if: contains(fromJson(needs.check-versions.outputs.build_matrix), 'piko')
+    uses: ./.github/workflows/build.yml
+    with:
+      patch_source: 'piko'
       filter_changelog: ${{ inputs.force_build != true }}
     secrets: inherit

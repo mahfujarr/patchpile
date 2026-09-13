@@ -9,14 +9,7 @@ on:
         type: choice
         options:
           - morphe
-          - morphe-dev
           - piko
-          - rushi
-          - hoo-dles
-          - hooman
-          - paresh
-          - de-vanced
-          - tiktok
   workflow_call:
     inputs:
       patch_source:
