@@ -455,7 +455,7 @@ function showToast(message, duration = 4500) {
     if (apps.length === 0 && Array.isArray(release.assets)) {
       for (const asset of release.assets) {
         if (!asset.name.endsWith(".apk")) continue;
-        const vMatch = asset.name.match(/v?([\d.]+)-arm64/);
+        const vMatch = asset.name.match(/v?([\d.]+)(?:-[^-]+)?-arm64/i);
         const version = vMatch ? vMatch[1] : "";
         let rawName = release.name || release.tag_name;
         let appType = "other";
@@ -1043,7 +1043,7 @@ function showToast(message, duration = 4500) {
           }
         }
 
-        const vMatch = asset.name.match(/v?([\d.]+)-arm64/);
+        const vMatch = asset.name.match(/v?([\d.]+)(?:-[^-]+)?-arm64/i);
         if (vMatch && versionEl) versionEl.textContent = "Ver: " + vMatch[1];
 
         const builtSource = asset.updated_at || data.published_at;
