@@ -67,7 +67,7 @@ def _resolve_version(entry: AppEntry, patcher: PatcherCLI, list_patches: str, pk
         is_custom = True
     elif (v := patcher.get_last_supported_version(list_patches, pkg_name, entry.patches, arch=arch, experimental=entry.version == "exp")):
         version, vcode = v
-        is_custom = False
+        is_custom = "-" in version
     else:
         versions = scrapers[dl_from].cached_metadata(entry.dl_urls[dl_from]).versions
         version = get_highest_ver(versions) if versions else ""
