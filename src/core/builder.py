@@ -163,7 +163,21 @@ def _build_single(entry: AppEntry, arch: str, label: str, net: NetworkManager, p
         version, vcode, force = _resolve_version(entry, patcher, list_patches, pkg_name, dl_from, scrapers, arch)
         dl_result = _download_apk(entry, version, arch, pkg_name, scrapers, dl_from, failed_sources, version_code=vcode)
         _verify_sig(dl_result, pkg_name, patcher, label, entry.skip_sigcheck, strict_sigcheck)
-        apk_output = _apply_patch(entry, arch, version, force, patcher, list_patches, dl_result)
+        try:
+            apk_output = _apply_patch(entry, arch, version, force, patcher, list_patches, dl_result)
+        except PatcherError as exc:
+            if not vcode and (matches := re.findall(r"\(version code ([^)]+)\)", str(exc))):
+                if vcodes := re.findall(r"\d+", matches[-1]):
+                    chosen_vcode = vcodes[-1]
+                    pr(f"Retrying '{label}' with supported versionCode '{chosen_vcode}'...")
+                    dl_result.path.unlink(missing_ok=True)
+                    dl_result = _download_apk(entry, version, arch, pkg_name, scrapers, dl_from, failed_sources, version_code=chosen_vcode)
+                    _verify_sig(dl_result, pkg_name, patcher, label, entry.skip_sigcheck, strict_sigcheck)
+                    apk_output = _apply_patch(entry, arch, version, force, patcher, list_patches, dl_result)
+                else:
+                    raise
+            else:
+                raise
         pr(f"Built {label}: '{apk_output}'")
         github_asset_name = re.sub(r"\.+", ".", re.sub(r"[^a-zA-Z0-9@+\-_.]", ".", apk_output.name))
         ver_str = f"[`{version}`](https://github.com/{os.getenv('GITHUB_REPOSITORY')}/releases/download/{{TAG}}/{github_asset_name})" if IS_GITHUB else f"`{version}`"
