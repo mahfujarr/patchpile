@@ -383,6 +383,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -398,7 +399,12 @@ jobs:
           if git diff --cached --quiet; then
             echo "Release manifest is unchanged"
           else
-            git commit -m "chore: update release manifest"
+            BODY=$(gh release view "$TAG" --repo "$REPOSITORY" --json body --jq .body 2>/dev/null || true)
+            if [ -n "$BODY" ]; then
+              git commit -m "chore: update release manifest ($TAG)" -m "$BODY"
+            else
+              git commit -m "chore: update release manifest ($TAG)"
+            fi
             git push origin HEAD:main
           fi
 
