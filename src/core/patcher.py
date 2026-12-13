@@ -16,6 +16,7 @@ import contextlib
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from src.core.config import PatchSpec
@@ -32,9 +33,27 @@ class SignatureError(PatcherError):
     """Raised when sig.txt has no entry for a package, or apksigner reports a hash mismatch."""
 
 def _run_java(*args: str | Path, capture: bool = True, timeout: int = 600) -> str:
-    result = subprocess.run(["java", *(str(a) for a in args)], capture_output=capture, text=True, timeout=timeout)
-    combined = (result.stdout or "") + (result.stderr or "")
-    if result.returncode != 0:
+    cmd = ["java", *(str(a) for a in args)]
+    if capture:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        combined = (result.stdout or "") + (result.stderr or "")
+        returncode = result.returncode
+    else:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        lines: list[str] = []
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                lines.append(line)
+            returncode = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise
+        combined = "".join(lines)
+    if returncode != 0:
         redacted = _SECRET_PATTERNS.sub(r"\1***", combined)
         raise PatcherError(redacted.strip())
     return combined
@@ -66,6 +85,9 @@ def _extract_version_code(output: str, version: str, arch: str) -> str | None:
     target_arch = arch_map.get(arch.lower(), "ARM64_V8A")
     if m := re.search(rf"{re.escape(version)}.*?{target_arch}=(\d+)", output, re.IGNORECASE):
         return m.group(1)
+    if m := re.search(r"Stock builds ([\d,\s]+(?:and \d+)?)", output, re.IGNORECASE):
+        if codes := re.findall(r"\d+", m.group(1)):
+            return codes[-1]
     return None
 
 def _redact_args(args: list[str | Path]) -> list[str]:
