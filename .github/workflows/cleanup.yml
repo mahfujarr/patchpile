@@ -1,0 +1,87 @@
+name: Clean up workflow runs
+
+on:
+  schedule:
+    # Daily at 09:23 in Dhaka (UTC+6).
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview cleanup without deleting runs
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cleanup-workflow-runs
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retain recent completed runs per workflow
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ github.event_name != 'schedule' && inputs.dry_run }}
+        run: |
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          limits = {
+              "ci.yml": 200,
+              "build.yml": 30,
+              "deploy.yml": 20,
+              "update-dependencies.yml": 10,
+              "release-deletion.yml": 10,
+              "update-release-manifest.yml": 20,
+              "cleanup.yml": 7,
+          }
+          base = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions"
+          current = int(os.environ["GITHUB_RUN_ID"])
+          preview = os.environ["PREVIEW"] != "false"
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          failed = False
+
+          def cleanup(workflow, keep):
+              # Read every page before deleting anything, so pagination stays stable.
+              pages = json.loads(subprocess.check_output([
+                  "gh", "api", "--paginate", "--slurp",
+                  f"{base}/workflows/{workflow}/runs?per_page=100",
+              ]))
+              completed = {
+                  run["id"]: run["run_number"]
+                  for page in pages for run in page["workflow_runs"]
+                  if run["status"] == "completed" and run["id"] != current
+              }
+              candidates = sorted(completed, key=completed.get, reverse=True)[keep:]
+              count = 0
+              for run_id in candidates:
+                  endpoint = f"{base}/runs/{run_id}"
+                  if not preview:
+                      # An old run may have been queued for a rerun since the list was read.
+                      status = subprocess.check_output(["gh", "api", endpoint, "--jq", ".status"], text=True)
+                      if status.strip() != "completed":
+                          continue
+                      subprocess.run(["gh", "api", "--method", "DELETE", endpoint], check=True)
+                  count += 1
+              return count
+
+          with summary.open("a") as report:
+              action = "Would delete" if preview else "Deleted"
+              print(f"| Workflow | Keep | {action} |\n|---|---:|---:|", file=report)
+              for workflow, keep in limits.items():
+                  try:
+                      count = cleanup(workflow, keep)
+                  except subprocess.CalledProcessError:
+                      failed = True
+                      count = "Failed"
+                      print(f"::error::Cleanup failed for {workflow}")
+                  print(f"| {workflow} | {keep} | {count} |", file=report)
+          if failed:
+              raise SystemExit(1)

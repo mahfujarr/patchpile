@@ -1,5 +1,18 @@
 # Contributing to Patchpile
 
+## Workflow run retention
+
+[Clean up workflow runs](../../actions/workflows/cleanup.yml) runs daily at
+09:23 Dhaka time (03:23 UTC). It keeps the newest completed runs per workflow,
+including failed runs. Active and queued runs do not count toward the limits.
+It keeps 200 completed CI runs (about 50 hours at 15-minute intervals) and
+7 completed cleanup runs. See [cleanup.yml](.github/workflows/cleanup.yml)
+for the other workflow limits.
+
+Manual runs default to a preview. Review the counts in the run summary.
+Uncheck the preview option to delete older runs and their logs and artifacts.
+The workflow leaves releases and published APKs alone.
+
 ## Weekly dependency updates
 
 [Update Dependencies](../../actions/workflows/update-dependencies.yml) checks
