@@ -135,6 +135,11 @@ class PatcherCLI:
                 parts.append(_run_java("-jar", self.cli_jar, "list-versions", "--patches", mpp, "-f", pkg_name, *extra, timeout=60))
         return "\n".join(parts)
 
+    def is_version_listed(self, pkg_name: str, version: str) -> bool:
+        output = self.list_versions(pkg_name, experimental=True)
+        # Match complete version tokens, including Morphe's unrestricted "Any" entry.
+        return bool(re.search(rf"^[ \t]+(?:{re.escape(version)}|Any)(?=\s|$)", output, re.MULTILINE))
+
     def get_last_supported_version(self, list_patches_output: str, pkg_name: str, patches: dict[str, PatchSpec], arch: str = "arm64-v8a", experimental: bool = False) -> tuple[str, str | None] | None:
         all_included = [p for spec in patches.values() for p in spec["include"]]
         all_vers: list[str] = []

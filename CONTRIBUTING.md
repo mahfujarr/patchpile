@@ -99,7 +99,7 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 | `app-name` | Display name used in output filename and build label | `table name (hyphens replaced by spaces)` | Per-app |
 | `arch` | Target architecture (`all`, `both`, `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | `all` | Per-app |
 | `dpi` | APKMirror screen density preferences in order, e.g. `nodpi,480dpi,640dpi,all`. Use `all` to accept any density. | `nodpi,480dpi,640dpi` | Per-app |
-| `version` | Target version (`auto`, `latest`, `exp`, or a specific version string) - `latest` fetches the newest APK available in the download source, `exp` also considers experimental patch versions, `auto` only stable ones | `auto` | Per-app |
+| `version` | Use `auto` for stable versions, `exp` to include experimental versions, `latest` for the newest available APK, or pin a version. For `latest` and pinned versions, the builder adds `-f` only when Morphe lists neither the selected version nor `Any`. | `auto` | Per-app |
 | `changelog-keywords` | List of keywords used to detect if this app was updated in the release notes | `[]` | Per-app |
 | `apkmirror-dlurl` | APKMirror page URL | `-` | Per-app |
 | `uptodown-dlurl` | Uptodown Android URL. Tried after APKMirror for the same version and compatible architecture. Cannot satisfy pinned Android version codes. | `-` | Per-app |
