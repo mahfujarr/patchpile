@@ -94,7 +94,7 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 | `download-parts` | Concurrent connections per file of at least 10 MB (1–16). Set to 1 to disable. Smaller files and servers without byte-range support use a single stream. | `4` | Global |
 | `brand` | Used in output filenames | `Morphe` | Global / Per-app |
 | `cli-version` | CLI version to fetch (`latest`, `dev`, or a specific version string) | `latest` | Global / Per-app |
-| `cli-source` | GitHub or GitLab repo for CLI (`github:owner/repo` or `gitlab:owner/repo`) | `github:MorpheApp/morphe-desktop` | Global / Per-app |
+| `cli-source` | CLI repository (`github:owner/repo`, `gitlab:owner/repo`, or `codeberg:owner/repo`) or local JAR | `github:MorpheApp/morphe-desktop` | Global / Per-app |
 | `strict-sigcheck` | Fail the build if an app is missing from `sig.txt` (see note below) | `true` | **Global only** |
 | `app-name` | Display name used in output filename and build label | `table name (hyphens replaced by spaces)` | Per-app |
 | `arch` | Target architecture (`all`, `both`, `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | `all` | Per-app |
@@ -113,12 +113,43 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 
 | Field | Description | Default |
 | :-----: | :-----------: | :-------: |
-| key | Patch source (`github:owner/repo` or `gitlab:owner/repo`) | - |
+| key | Patch repository (`github:`, `gitlab:`, `codeberg:`), HTTPS manifest (`json:`), or local bundle (`local:`, `file:`) | - |
 | `version` | Version to fetch (`latest`, `dev`, or a specific tag) | `latest` |
 | `include` | List of patch names to apply from this source. Empty list applies all patches | `[]` |
 | `exclude` | List of patch names to explicitly disable from this source | `[]` |
 
 Each patch source is fetched exactly once and reused across all apps that reference the same `(source, version)` pair.
+
+### Codeberg releases and JSON manifests
+
+Choose a trusted source for each patch bundle. The build runs code from the downloaded JAR and patch bundles.
+
+```toml
+[SomeApp.patches]
+"codeberg:owner/patches" = { version = "latest" }
+# Alternatively, replace the line above with a manifest URL
+# "json:https://example.org/patches-bundle.json" = []
+```
+
+For Codeberg, `latest` selects the newest stable release and `dev` includes prereleases.
+Use an exact tag such as `v1.5.0` to pin a release. Attach a `.mpp` file for patches
+or a `.jar` file for the CLI.
+
+A patch manifest must provide a version string and an absolute HTTPS download URL.
+The release page and description are optional.
+
+```json
+{
+  "version": "1.5.0",
+  "download_url": "https://example.org/patches-1.5.0.mpp",
+  "page_url": "https://example.org/releases/1.5.0",
+  "description": "Updated Messenger support"
+}
+```
+
+The manifest URL selects the channel. A pinned version must match the manifest.
+Use a new version for each changed bundle. CI compares versions recorded in release
+notes, so a timestamp is optional. Use public URLs because release links are published.
 
 ### 🔏 Signature verification flags
 

@@ -12,10 +12,13 @@
 # See the AUTHORS file in the root directory for details.
 # ---------------------------------------------------------
 
+import hashlib
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from urllib.parse import quote, urlsplit
 
 from src.core.config import TEMP_DIR
 from src.core.logger import pr, wpr
@@ -27,6 +30,92 @@ _KNOWN_PREFIXES = ("gitlab:", "github:")
 
 class PrebuiltsError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class BundleRelease:
+    source: str
+    selector: str
+    version: str
+    url: str
+    page: str
+    notes: str
+
+    @property
+    def label(self) -> str:
+        scheme, location = self.source.split(":", 1)
+        if scheme == "codeberg":
+            return f"codeberg/{location}"
+        return f"json/{urlsplit(location).hostname}"
+
+    @property
+    def key(self) -> str:
+        return hashlib.sha256(f"{self.source}\n{self.selector}".encode()).hexdigest()[:16]
+
+    @property
+    def marker(self) -> str:
+        return f"<!-- patchpile:{self.key}:{self.version} -->"
+
+
+def _https(value: object) -> str:
+    if isinstance(value, str) and not re.search(r'[\s<>]', value):
+        parsed = urlsplit(value)
+        if parsed.scheme == "https" and parsed.hostname and parsed.username is None:
+            return value
+    raise PrebuiltsError("Expected an absolute HTTPS URL without embedded credentials")
+
+
+def resolve_bundle(src: str, ver: str, ext: str, net: NetworkManager) -> BundleRelease:
+    scheme, location = src.split(":", 1)
+    pinned = ver not in ("latest", "dev", "*")
+    if scheme == "json" and ext == "mpp":
+        raw: object = json.loads(net.get(_https(location)))
+        if not isinstance(raw, dict):
+            raise PrebuiltsError("Patch manifest must be a JSON object")
+        manifest = cast(dict[str, Any], raw)
+        version = manifest.get("version")
+        url = _https(manifest.get("download_url"))
+        page = _https(manifest.get("page_url") or urlsplit(location)._replace(query="", fragment="").geturl())
+        notes = str(manifest.get("description") or manifest.get("changelog") or "")
+    elif scheme == "codeberg" and re.fullmatch(r"[\w.-]+/[\w.-]+", location):
+        api = f"https://codeberg.org/api/v1/repos/{location}/releases"
+        release: dict[str, Any]
+        if pinned:
+            release = json.loads(net.get(f"{api}/tags/{quote(ver, safe='')}"))
+        else:
+            releases: list[dict[str, Any]] = json.loads(net.get(f"{api}?limit=50"))
+            candidates = [r for r in releases if not r.get("draft") and (ver == "dev" or not r.get("prerelease"))]
+            if not candidates:
+                raise PrebuiltsError(f"No matching Codeberg release for {src}")
+            release = max(candidates, key=lambda r: str(r.get("published_at") or r.get("created_at") or ""))
+        version = release.get("tag_name")
+        asset = _get_target_asset(release.get("assets") or [], ext, src, ver)
+        url = _https(asset.get("browser_download_url"))
+        page = _https(release.get("html_url") or f"https://codeberg.org/{location}/releases/tag/{version}")
+        notes = str(release.get("body") or "")
+    else:
+        raise PrebuiltsError("Expected codeberg:owner/repo or a json: HTTPS patch manifest")
+    if not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", version):
+        raise PrebuiltsError("Missing or invalid release version")
+    if pinned and version.removeprefix("v") != ver.removeprefix("v"):
+        raise PrebuiltsError(f"Requested {ver}, but the source provides {version}")
+    return BundleRelease(src, ver, version, url, page, notes)
+
+
+def _fetch_bundle(src: str, ver: str, ext: str, net: NetworkManager) -> Path:
+    release = resolve_bundle(src, ver, ext, net)
+    folder = TEMP_DIR / f"bundle-{release.key}"
+    folder.mkdir(parents=True, exist_ok=True)
+    tag, prefix = ("CLI", "cli") if ext == "jar" else ("Patches", "patches")
+    dest = folder / f"{prefix}-{release.version.removeprefix('v')}.{ext}"
+    if not dest.is_file():
+        pr(f"Getting {dest.name} from {release.label}")
+        net.download(release.url, dest)
+    with (folder / "changelog.md").open("a", encoding="utf-8") as log:
+        log.write(f"> ⚙️ » {tag}: `{release.label}/{dest.name}`  \n")
+        if ext == "mpp":
+            log.write(f"[🔗 » Changelog]({release.page}) {release.marker}\n\n")
+    return dest
 
 def _ver_key(ver: str) -> tuple[tuple[int, ...], int, tuple[int, ...]]:
     m = re.search(r"(\d+(?:\.\d+)*)(?:-([a-zA-Z0-9.]+))?", ver)
@@ -62,6 +151,8 @@ def get_highest_ver(versions: list[str]) -> str:
     return max(clean, key=_ver_key)
 
 def fetch_cli(cli_src: str, cli_ver: str, net: NetworkManager) -> Path:
+    if cli_src.startswith("codeberg:"):
+        return _fetch_bundle(cli_src, cli_ver, "jar", net)
     if cli_src.startswith(("local:", "file:")):
         path = Path(cli_src.split(":", 1)[1].strip())
         if not path.is_file():
@@ -78,6 +169,8 @@ def fetch_cli(cli_src: str, cli_ver: str, net: NetworkManager) -> Path:
     return jar
 
 def fetch_mpp(src: str, ver: str, net: NetworkManager) -> Path:
+    if src.startswith(("codeberg:", "json:")):
+        return _fetch_bundle(src, ver, "mpp", net)
     if src.startswith(("local:", "file:")):
         path = Path(src.split(":", 1)[1].strip())
         if not path.is_file():

@@ -244,8 +244,8 @@ def _submit_entries(entries: list[AppEntry], pool: ThreadPoolExecutor, net: Netw
             continue
 
         app_mpp_map = {(src, spec["version"]): mpp_map[(src, spec["version"])] for src, spec in entry.patches.items() if (src, spec["version"]) in mpp_map}
-        if not app_mpp_map:
-            epr(f"No patch files available for '{entry.table}'")
+        if len(app_mpp_map) != len(entry.patches):
+            epr(f"Missing required patch files for '{entry.table}'")
             continue
 
         patcher = PatcherCLI(cli_cache[cli_key], app_mpp_map, APKSIGNER, ks_path=ks_path)
