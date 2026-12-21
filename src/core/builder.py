@@ -11,6 +11,7 @@
 # ---------------------------------------------------------
 
 import base64
+import hashlib
 import os
 import re
 import shutil
@@ -90,7 +91,12 @@ def _resolve_version(entry: AppEntry, patcher: PatcherCLI, list_patches: str, pk
 def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrapers: dict[str, BaseScraper], dl_from: str, failed_sources: set[str], version_code: str | None = None) -> DownloadResult:
     arch_f = arch.replace(" ", "")
     version_f = version.replace(" ", "").lstrip("v")
-    base_name = f"{pkg_name}-v{version_f}-{arch_f}.apk"
+    # Don't reuse an unpinned APK or a build selected for another DPI.
+    variant = ""
+    if entry.dpi or version_code:
+        key = f"{entry.dpi.lower().replace(' ', '')}:{version_code or ''}"
+        variant = "-" + hashlib.sha256(key.encode()).hexdigest()[:16]
+    base_name = f"{pkg_name}-v{version_f}-{arch_f}{variant}.apk"
     stock_apk = TEMP_DIR / base_name
     if stock_apk.exists():
         return DownloadResult(path=stock_apk, is_bundle=False)
