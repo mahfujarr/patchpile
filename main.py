@@ -12,7 +12,8 @@
 # See the AUTHORS file in the root directory for details.
 # ---------------------------------------------------------
 
-import os  # noqa: I001
+import argparse
+import os
 import re
 import shutil
 import signal
@@ -22,7 +23,7 @@ from copy import replace
 from pathlib import Path
 
 from src.core.builder import run_build
-from src.core.config import BUILD_DIR, CONFIG_PATH, TEMP_DIR, VALID_ARCHES, AppEntry, load_toml, parse_app_entries, parse_config
+from src.core.config import BUILD_DIR, CONFIG_PATH, TEMP_DIR, VALID_ARCHES, AppEntry, Config, load_toml, parse_app_entries, parse_config
 from src.core.logger import abort, epr, mark_interrupted, pr
 from src.core.network import NetworkManager
 
@@ -57,18 +58,37 @@ def _require_java(min_version: int = 21) -> None:
     if version < min_version:
         abort(f"Java {version} found, but Java {min_version}+ is required")
 
-def _build(target_app: str | None = None, arch_override: str | None = None) -> int:
+def _select_entries(entries: list[AppEntry], targets: list[str], brands: list[str], arch: str | None, dpi: str | None, listing: bool) -> list[AppEntry]:
+    wanted_brands = {brand.casefold() for brand in brands}
+    missing = wanted_brands - {e.brand.casefold() for e in entries}
+    if missing:
+        abort(f"Unknown brand(s): {', '.join(sorted(missing))}. Run --list to see available brands.")
+    if wanted_brands:
+        entries = [e for e in entries if e.brand.casefold() in wanted_brands]
+    if targets:
+        by_name = {e.table: e for e in entries}
+        missing = set(targets) - by_name.keys()
+        if missing:
+            abort(f"Unknown target(s) for this selection: {', '.join(sorted(missing))}. Run --list to see available targets.")
+        entries = [by_name[name] for name in dict.fromkeys(targets)]
+        if not listing and (disabled := [e.table for e in entries if not e.enabled]):
+            abort(f"Disabled target(s): {', '.join(disabled)}")
+    if not listing:
+        entries = [e for e in entries if e.enabled]
+        if not entries:
+            abort("No enabled apps match this selection")
+    return [replace(e, arch=arch or e.arch, dpi=dpi or e.dpi) for e in entries]
+
+def _list_entries(entries: list[AppEntry]) -> None:
+    rows = [("Target", "Brand", "Version", "Arch", "DPI", "Status")]
+    rows.extend((e.table, e.brand, e.version, e.arch, e.dpi or "default", "enabled" if e.enabled else "disabled") for e in entries)
+    widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
+    for row in rows:
+        print("  ".join(value.ljust(width) for value, width in zip(row, widths, strict=True)).rstrip())
+
+def _build(entries: list[AppEntry], main_cfg: Config) -> int:
     _require_java()
-    data = load_toml(CONFIG_PATH)
-    main_cfg = parse_config(data)
     pr(f"Loaded config '{CONFIG_PATH}'")
-    entries: list[AppEntry] = [e for e in parse_app_entries(data, main_cfg) if e.enabled and (not target_app or e.table == target_app)]
-    if target_app and not entries:
-        abort(f"App '{target_app}' not found in config")
-
-    if arch_override:
-        entries = [replace(e, arch=arch_override) for e in entries]
-
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     for cl in TEMP_DIR.glob("*/changelog.md"):
@@ -110,24 +130,37 @@ def _sigint_handler(sig: int, frame: object) -> None:
         ks.unlink(missing_ok=True)
     os._exit(130)
 
-def main() -> None:
-    signal.signal(signal.SIGINT, _sigint_handler)
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Build selected apps or all enabled apps.", allow_abbrev=False)
+    parser.add_argument("app", nargs="?", help="single target name, or clear")
+    parser.add_argument("architecture", nargs="?", choices=sorted(VALID_ARCHES), metavar="arch")
+    parser.add_argument("--target", nargs="+", action="extend", default=[], metavar="APP", help="one or more config table names")
+    parser.add_argument("--brand", nargs="+", action="extend", default=[], metavar="BRAND", help="limit selection to these brands")
+    parser.add_argument("--arch", choices=sorted(VALID_ARCHES), help="override architecture for all selected apps")
+    parser.add_argument("--dpi", help="APKMirror density preferences, e.g. nodpi,480dpi,all")
+    parser.add_argument("--list", action="store_true", help="show matching apps and settings without building")
+    parser.add_argument("--clear", action="store_true", help="remove build/, temp/ and build.md")
+    args = parser.parse_args(argv)
+    if args.clear or args.app == "clear":
+        if args.target or args.brand or args.list or args.arch or args.dpi is not None or args.architecture or (args.clear and args.app):
+            parser.error("clear must be used alone")
+        sys.exit(_clear())
+    if args.app and args.target:
+        parser.error("use either a positional app or --target")
+    if args.architecture and args.arch:
+        parser.error("specify the architecture only once")
+    if args.dpi is not None and not all(item.strip() for item in args.dpi.split(",")):
+        parser.error("--dpi requires a nonempty density or comma-separated list")
     _load_dotenv()
-    match sys.argv[1:]:
-        case []:
-            sys.exit(_build())
-        case ["clear"]:
-            sys.exit(_clear())
-        case ["-h" | "--help"]:
-            print("Usage: main.py [target] [arch] | clear")
-            sys.exit(0)
-        case [target, *rest] if not rest or rest[0] in VALID_ARCHES:
-            sys.exit(_build(target_app=target, arch_override=rest[0] if rest else None))
-        case [_, arch]:
-            abort(f"Unknown arch '{arch}'. Valid: {', '.join(sorted(VALID_ARCHES))}")
-        case _:
-            epr(f"Unknown command: {' '.join(sys.argv[1:])}")
-            abort("Usage: main.py [target] [arch] | clear")
+    data = load_toml(CONFIG_PATH)
+    config = parse_config(data)
+    entries = _select_entries(parse_app_entries(data, config), [args.app] if args.app else args.target,
+                              args.brand, args.arch or args.architecture, args.dpi, args.list)
+    if args.list:
+        _list_entries(entries)
+        return
+    signal.signal(signal.SIGINT, _sigint_handler)
+    sys.exit(_build(entries, config))
 
 if __name__ == "__main__":
     main()

@@ -51,10 +51,21 @@ No further setup needed, as `uv` handles the Python environment and dependencies
 uv run main.py # build all apps
 uv run main.py SomeApp # build a specific app
 uv run main.py SomeApp arm64-v8a # build with arch override
-uv run main.py clear # remove build/, temp/ and build.md
+uv run main.py --list # show configured apps, including disabled ones
+uv run main.py --target Facebook Messenger HushGram
+uv run main.py --brand morphe morphe-dev
+uv run main.py --target Facebook Messenger --arch arm64-v8a --dpi nodpi,480dpi,all
+uv run main.py --list --brand morphe --arch both # preview without building
+uv run main.py --clear # same as clear, removes build/, temp/ and build.md
+uv run main.py --help
 ```
 
 Output APKs are saved to `build/`.
+
+Use the exact target names from `--list`. Brand names are case-insensitive.
+When combining filters, every requested target must belong to a selected brand.
+Repeated targets build once. Builds skip disabled apps unless explicitly requested,
+in which case the command reports an error. Overrides apply only to the current run.
 
 > [!TIP]
 > If a scraper encounters a Cloudflare challenge locally, run the solver in the background on port 8000:
