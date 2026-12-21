@@ -34,6 +34,7 @@ class Config:
     brand: str
     strict_sigcheck: bool
     track_apk: bool
+    download_parts: int = 4
 
 class PatchSpec(TypedDict):
     version: str
@@ -71,7 +72,11 @@ def _parse_bool(d: dict[str, object], key: str, default: bool) -> bool:
     raise ValueError(f"'{key}' must be a boolean (true/false without quotes), got {type(value).__name__}")
 
 def parse_config(data: dict[str, object]) -> Config:
+    parts = data.get("download-parts", 4)
+    if type(parts) is not int or not 1 <= parts <= 16:
+        raise ValueError("'download-parts' must be an integer from 1 to 16")
     return Config(
+        download_parts=parts,
         parallel_jobs=int(str(data.get("parallel-jobs", os.process_cpu_count() or 1))),
         brand=str(data.get("brand", "Morphe")),
         cli_version=str(data.get("cli-version", "latest")),

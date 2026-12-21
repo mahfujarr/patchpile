@@ -91,6 +91,7 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 | 🔑 Key | 📝 Description | 🔤 Default | 📌 Scope |
 | :------: | :--------------: | :----------: | :--------: |
 | `parallel-jobs` | Number of concurrent builds | `CPU count` | Global |
+| `download-parts` | Concurrent connections per file of at least 10 MB (1–16). Set to 1 to disable. Smaller files and servers without byte-range support use a single stream. | `4` | Global |
 | `brand` | Used in output filenames | `Morphe` | Global / Per-app |
 | `cli-version` | CLI version to fetch (`latest`, `dev`, or a specific version string) | `latest` | Global / Per-app |
 | `cli-source` | GitHub or GitLab repo for CLI (`github:owner/repo` or `gitlab:owner/repo`) | `github:MorpheApp/morphe-desktop` | Global / Per-app |

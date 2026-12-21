@@ -1,4 +1,6 @@
 strict-sigcheck = false
+download-parts = 4
+cli-version = "dev"
 
 [YouTube-Experimental]
 brand = "morphe-dev"

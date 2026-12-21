@@ -75,7 +75,7 @@ def _build(target_app: str | None = None, arch_override: str | None = None) -> i
         cl.write_text("", encoding="utf-8")
 
     Path("build.md").write_text("", encoding="utf-8")
-    with NetworkManager() as net:
+    with NetworkManager(download_parts=main_cfg.download_parts) as net:
         success = run_build(entries, main_cfg, net)
     return 0 if success else 1
 
