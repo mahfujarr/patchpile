@@ -10,7 +10,7 @@ The [Sync upstream workflow](../../actions/workflows/sync.yml) keeps your fork u
 
 | Name | Type | Description | Default |
 | :---: | :---: | :---: | :---: |
-| `IGNORE_SYNC_FILES` | [Variable](../../settings/variables/actions) | Space-separated list of file paths to preserve during sync. Example: `None` to sync everything; `config.toml sig.txt .github/workflows` to not sync workflow changes. | `config.toml sig.txt` |
+| `IGNORE_SYNC_FILES` | [Variable](../../settings/variables/actions) | Space-separated list of file paths to preserve during sync. Example: `None` to sync everything; `config.toml sig.txt .github/workflows` to not sync workflow changes. | `config.toml configs sig.txt .github/workflows icons README.md` |
 | `UPSTREAM_URL` | [Variable](../../settings/variables/actions) | Overrides the upstream repository URL. | *Auto-detects fork parent* |
 | `PAT_TOKEN` | [Secret](../../settings/secrets/actions) | Enables automatic syncing of changes in `.github/workflows/`. | *None* |
 
@@ -81,7 +81,58 @@ in which case the command reports an error. Overrides apply only to the current 
 
 ## ⚙️ Configuration
 
-All configuration lives in `config.toml` in the project root. Top-level keys define defaults inherited by every app entry. Each app is a TOML table.
+The root `config.toml` holds shared settings. Each release brand has a file
+under `configs/<brand>/config.toml`. App tables in the root still work.
+Target names must be unique across brand files. A matching root table overrides
+that target. A new root table defines a standalone app.
+
+### Root app overrides
+
+Append an exact target name to the root `config.toml` after the global settings.
+
+```toml
+[Messenger]
+version = "latest"
+
+[Facebook]
+enabled = false
+```
+
+Messenger keeps its brand, patch arguments, download URLs and patch sources.
+Facebook is skipped. Use `uv run main.py --list` to preview the result.
+Remove an override to restore the brand settings. Committed overrides also apply
+to CI. Lists, patch arguments and `[Messenger.patches]` replace the corresponding
+field in full. An app cannot re-enable a disabled brand.
+
+### Brand configuration
+
+Edit a brand file to change defaults for its apps. For example, the top of
+`configs/morphe-dev/config.toml` defines the experimental YouTube builds.
+
+```toml
+brand = "morphe-dev"
+enabled = true
+version = "exp"
+
+[patches]
+"github:MorpheApp/morphe-patches" = { version = "dev" }
+```
+
+Add app tables below these defaults. An app inherits the entire `[patches]`
+table unless it defines its own `[AppName.patches]`, which replaces it.
+The app version selects the stock APK. The version inside `[patches]` selects
+the patch bundle. Set `enabled = false` above the tables to disable a brand.
+
+Preview with `uv run main.py --list --brand morphe-dev`. To select multiple
+brands, run `uv run main.py --brand hush-facebook hush-messenger hush-instagram`.
+The filter matches folder names and release brands. Release names come from
+the `brand` setting and can be overridden per app.
+
+CLI overrides take priority over root app overrides, then brand app settings,
+brand defaults and global defaults. Keep `parallel-jobs`, `download-parts` and `strict-sigcheck` in the root.
+Paths remain relative to the project root.
+
+### App configuration
 
 ```toml
 [SomeApp]
@@ -103,14 +154,14 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 | :------: | :--------------: | :----------: | :--------: |
 | `parallel-jobs` | Number of concurrent builds | `CPU count` | Global |
 | `download-parts` | Concurrent connections per file of at least 10 MB (1–16). Set to 1 to disable. Smaller files and servers without byte-range support use a single stream. | `4` | Global |
-| `brand` | Used in output filenames | `Morphe` | Global / Per-app |
-| `cli-version` | CLI version to fetch (`latest`, `dev`, or a specific version string) | `latest` | Global / Per-app |
-| `cli-source` | CLI repository (`github:owner/repo`, `gitlab:owner/repo`, or `codeberg:owner/repo`) or local JAR | `github:MorpheApp/morphe-desktop` | Global / Per-app |
+| `brand` | Used in output filenames | `Morphe` | Global / Group / Per-app |
+| `cli-version` | CLI version to fetch (`latest`, `dev`, or a specific version string) | `latest` | Global / Group / Per-app |
+| `cli-source` | CLI repository (`github:owner/repo`, `gitlab:owner/repo`, or `codeberg:owner/repo`) or local JAR | `github:MorpheApp/morphe-desktop` | Global / Group / Per-app |
 | `strict-sigcheck` | Fail the build if an app is missing from `sig.txt` (see note below) | `true` | **Global only** |
 | `app-name` | Display name used in output filename and build label | `table name (hyphens replaced by spaces)` | Per-app |
-| `arch` | Target architecture (`all`, `both`, `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | `all` | Per-app |
-| `dpi` | APKMirror screen density preferences in order, e.g. `nodpi,480dpi,640dpi,all`. Use `all` to accept any density. | `nodpi,480dpi,640dpi` | Per-app |
-| `version` | Use `auto` for stable versions, `exp` to include experimental versions, `latest` for the newest available APK, or pin a version. For `latest` and pinned versions, the builder adds `-f` only when Morphe lists neither the selected version nor `Any`. | `auto` | Per-app |
+| `arch` | Target architecture (`all`, `both`, `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | `all` | Global / Group / Per-app |
+| `dpi` | APKMirror screen density preferences in order, e.g. `nodpi,480dpi,640dpi,all`. Use `all` to accept any density. | `nodpi,480dpi,640dpi` | Global / Group / Per-app |
+| `version` | Use `auto` for stable versions, `exp` to include experimental versions, `latest` for the newest available APK, or pin a version. For `latest` and pinned versions, the builder adds `-f` only when Morphe lists neither the selected version nor `Any`. | `auto` | Group / Per-app |
 | `changelog-keywords` | List of keywords used to detect if this app was updated in the release notes | `[]` | Per-app |
 | `apkmirror-dlurl` | APKMirror page URL | `-` | Per-app |
 | `uptodown-dlurl` | Uptodown Android URL. Tried after APKMirror for the same version and compatible architecture. Cannot satisfy pinned Android version codes. | `-` | Per-app |
@@ -118,7 +169,8 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 | `exclusive-patches` | Only apply patches listed in `[AppName.patches]`, exclude everything else | `false` | Per-app |
 | `patcher-args` | Extra arguments passed directly to Morphe CLI | `-` | Per-app |
 | `skip-sigcheck` | Completely bypasses signature checks for this app (see note below) | `false` | **Per-app only** |
-| `enabled` | Set to `false` to skip this entry | `true` | Per-app |
+| `track-apk` | Check for newer APKs independently of patch updates | `false` | Global / Group / Per-app |
+| `enabled` | Set to `false` to skip this entry | `true` | Global / Group / Per-app |
 
 **`[AppName.patches]` table** - defines which patch bundles to use and which patches to apply from each:
 
@@ -192,7 +244,7 @@ A list of keyword strings to search for in the release notes. If not specified, 
 
 ### ➕ Adding a new patch source
 
-- Add your app entries to `config.toml` with a `[AppName.patches]` table pointing to your patch repo, and set `brand` accordingly (see the configuration table above for all available options).
+- Create `configs/<brand>/config.toml` with a release brand, shared `[patches]` table and one or more app tables.
 
 ### 🔑 Keystore
 

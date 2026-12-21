@@ -1,0 +1,11 @@
+brand = "hush-messenger"
+enabled = true
+version = "auto"
+
+[patches]
+"github:SysAdminDoc/HushMessenger" = []
+
+[Messenger]
+apkmirror-dlurl = "https://www.apkmirror.com/apk/facebook-2/messenger/"
+uptodown-dlurl = "https://facebook-messenger.en.uptodown.com/android"
+patcher-args = "-e 'Spoof package version'"

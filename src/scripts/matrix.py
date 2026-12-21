@@ -19,13 +19,7 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
-from src.core.config import (
-    CONFIG_PATH,
-    AppEntry,
-    load_toml,
-    parse_app_entries,
-    parse_config,
-)
+from src.core.config import AppEntry, load_config
 from src.core.logger import IS_GITHUB, abort, epr, wpr
 from src.core.network import NetworkManager, ResourceNotFoundError
 from src.core.prebuilts import get_highest_ver, resolve_bundle, ver_key
@@ -154,8 +148,7 @@ def _fetch_latest_source_version(entry: AppEntry, net: NetworkManager, scrapers:
     return None
 
 def _load_entries() -> list[AppEntry]:
-    data = load_toml(CONFIG_PATH)
-    return parse_app_entries(data, parse_config(data))
+    return load_config()[1]
 
 def get_matrix(source: str) -> None:
     source_lower = source.lower().replace(" ", "-").replace("de-vanced", "devanced")

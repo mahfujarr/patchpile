@@ -1,0 +1,16 @@
+brand = "morphe-dev"
+enabled = true
+version = "exp"
+
+[patches]
+"github:MorpheApp/morphe-patches" = { version = "dev" }
+
+[YouTube-Experimental]
+apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
+uptodown-dlurl = "https://youtube.en.uptodown.com/android"
+patcher-args = "-e 'Change header' -Ocustom=icons/YouTube/header -e 'Custom branding' -OcustomName='YouTube' -OappIcon=original"
+
+[YT-Music-Experimental]
+apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube-music"
+uptodown-dlurl = "https://youtube-music.en.uptodown.com/android"
+patcher-args = "-e 'Change header' -Ocustom=icons/Music/header -e 'Custom branding' -OcustomName='YT Music' -OappIcon=original"

@@ -23,7 +23,7 @@ from copy import replace
 from pathlib import Path
 
 from src.core.builder import run_build
-from src.core.config import BUILD_DIR, CONFIG_PATH, TEMP_DIR, VALID_ARCHES, AppEntry, Config, load_toml, parse_app_entries, parse_config
+from src.core.config import BUILD_DIR, CONFIG_PATH, TEMP_DIR, VALID_ARCHES, AppEntry, Config, load_config
 from src.core.logger import abort, epr, mark_interrupted, pr
 from src.core.network import NetworkManager
 
@@ -60,11 +60,11 @@ def _require_java(min_version: int = 21) -> None:
 
 def _select_entries(entries: list[AppEntry], targets: list[str], brands: list[str], arch: str | None, dpi: str | None, listing: bool) -> list[AppEntry]:
     wanted_brands = {brand.casefold() for brand in brands}
-    missing = wanted_brands - {e.brand.casefold() for e in entries}
+    missing = wanted_brands - {name.casefold() for e in entries for name in (e.brand, e.group) if name}
     if missing:
         abort(f"Unknown brand(s): {', '.join(sorted(missing))}. Run --list to see available brands.")
     if wanted_brands:
-        entries = [e for e in entries if e.brand.casefold() in wanted_brands]
+        entries = [e for e in entries if e.brand.casefold() in wanted_brands or e.group.casefold() in wanted_brands]
     if targets:
         by_name = {e.table: e for e in entries}
         missing = set(targets) - by_name.keys()
@@ -80,8 +80,8 @@ def _select_entries(entries: list[AppEntry], targets: list[str], brands: list[st
     return [replace(e, arch=arch or e.arch, dpi=dpi or e.dpi) for e in entries]
 
 def _list_entries(entries: list[AppEntry]) -> None:
-    rows = [("Target", "Brand", "Version", "Arch", "DPI", "Status")]
-    rows.extend((e.table, e.brand, e.version, e.arch, e.dpi or "default", "enabled" if e.enabled else "disabled") for e in entries)
+    rows = [("Target", "Group", "Brand", "Version", "Arch", "DPI", "Status")]
+    rows.extend((e.table, e.group or "-", e.brand, e.version, e.arch, e.dpi or "default", "enabled" if e.enabled else "disabled") for e in entries)
     widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
     for row in rows:
         print("  ".join(value.ljust(width) for value, width in zip(row, widths, strict=True)).rstrip())
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("app", nargs="?", help="single target name, or clear")
     parser.add_argument("architecture", nargs="?", choices=sorted(VALID_ARCHES), metavar="arch")
     parser.add_argument("--target", nargs="+", action="extend", default=[], metavar="APP", help="one or more config table names")
-    parser.add_argument("--brand", nargs="+", action="extend", default=[], metavar="BRAND", help="limit selection to these brands")
+    parser.add_argument("--brand", nargs="+", action="extend", default=[], metavar="BRAND", help="select release brands or configuration groups")
     parser.add_argument("--arch", choices=sorted(VALID_ARCHES), help="override architecture for all selected apps")
     parser.add_argument("--dpi", help="APKMirror density preferences, e.g. nodpi,480dpi,all")
     parser.add_argument("--list", action="store_true", help="show matching apps and settings without building")
@@ -152,9 +152,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.dpi is not None and not all(item.strip() for item in args.dpi.split(",")):
         parser.error("--dpi requires a nonempty density or comma-separated list")
     _load_dotenv()
-    data = load_toml(CONFIG_PATH)
-    config = parse_config(data)
-    entries = _select_entries(parse_app_entries(data, config), [args.app] if args.app else args.target,
+    try:
+        config, entries = load_config()
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    entries = _select_entries(entries, [args.app] if args.app else args.target,
                               args.brand, args.arch or args.architecture, args.dpi, args.list)
     if args.list:
         _list_entries(entries)

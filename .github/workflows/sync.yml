@@ -53,7 +53,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          IGNORE_LIST="${IGNORE_SYNC_FILES:-config.toml sig.txt .github/workflows icons README.md}"
+          IGNORE_LIST="${IGNORE_SYNC_FILES:-config.toml configs sig.txt .github/workflows icons README.md}"
           MERGE_FAILED=false
           git merge --no-commit --no-ff upstream/main || MERGE_FAILED=true
 

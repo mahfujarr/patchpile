@@ -6,7 +6,7 @@ This repository mainly contains my personal configuration, branding, and GitHub 
 
 ## What I have changed
 
-- Personal build configuration (`config.toml`)
+- Personal build configuration (`config.toml` and `configs/`)
 - Automated GitHub Actions workflow
 - Automated release publishing
 - Static download site integration
@@ -27,7 +27,7 @@ The current build system is based on `builder-for-morphe`, which itself incorpor
 
 ### Build configuration
 
-The applications and patch sources used by this repository are defined in `config.toml`.
+Edit [config.toml](config.toml) for global defaults and [configs/](configs/) for individual brands, apps and patch sources. Run `uv run main.py --list` to see the available targets.
 
 Current patch-source mapping:
 

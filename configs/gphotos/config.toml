@@ -1,0 +1,14 @@
+brand = "gphotos"
+enabled = true
+version = "latest"
+track-apk = true
+
+[patches]
+"github:Akash-Sriram/morphe-google-photos" = { version = "dev" }
+
+[GPhotos]
+app-name = "Google Photos"
+apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/photos/"
+uptodown-dlurl = "https://google-photos.en.uptodown.com/android"
+#changelog-keywords = ["photos", "gphotos", "Google Photos"]
+patcher-args = '-e "Custom branding" -Oapp-name="\"Photos\""'

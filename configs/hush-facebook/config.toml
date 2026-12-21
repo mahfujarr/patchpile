@@ -1,0 +1,10 @@
+brand = "hush-facebook"
+enabled = true
+version = "auto"
+
+[patches]
+"github:SysAdminDoc/Hushfacebook" = []
+
+[Facebook]
+apkmirror-dlurl = "https://www.apkmirror.com/apk/facebook-2/facebook/"
+uptodown-dlurl = "https://facebook.en.uptodown.com/android"

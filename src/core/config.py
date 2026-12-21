@@ -59,6 +59,7 @@ class AppEntry:
     enabled: bool
     changelog_keywords: list[str]
     track_apk: bool
+    group: str = ""
 
 def load_toml(path: Path) -> dict[str, object]:
     with path.open("rb") as fp:
@@ -85,12 +86,45 @@ def parse_config(data: dict[str, object]) -> Config:
         track_apk=_parse_bool(data, "track-apk", False),
     )
 
-def parse_app_entries(data: dict[str, object], main: Config) -> list[AppEntry]:
+def load_config(path: Path = CONFIG_PATH) -> tuple[Config, list[AppEntry]]:
+    root = load_toml(path)
+    config = parse_config(root)
     entries: list[AppEntry] = []
+    origins: dict[str, Path] = {}
+    defaults = {k: v for k, v in root.items() if not isinstance(v, dict)}
+    for file in sorted((path.parent / "configs").glob("*/config.toml")):
+        group = load_toml(file)
+        for key in ("parallel-jobs", "download-parts", "strict-sigcheck"):
+            if key in group:
+                raise ValueError(f"{file}: '{key}' belongs in {path}")
+        for name, app in group.items():
+            if name == "patches" or not isinstance(app, dict):
+                continue
+            if name in origins:
+                raise ValueError(f"Duplicate target '{name}' in {origins[name]} and {file}")
+            origins[name] = file
+            # Merge before parsing so omitted fields inherit and explicit false values win.
+            override = root.get(name)
+            if isinstance(override, dict):
+                cast(dict[str, object], app).update(cast(dict[str, object], override))
+                del root[name]
+        entries.extend(parse_app_entries(defaults | group, config, group=file.parent.name))
+    # Unmatched root tables are standalone apps.
+    return config, parse_app_entries(root, config) + entries
+
+
+def parse_app_entries(data: dict[str, object], main: Config, *, group: str = "") -> list[AppEntry]:
+    entries: list[AppEntry] = []
+    enabled = _parse_bool(data, "enabled", True)
+    defaults = {key: data[key] for key in ("brand", "arch", "dpi", "cli-source", "cli-version", "track-apk") if key in data}
+    if group:
+        for key in ("version", "patches"):
+            if key in data:
+                defaults[key] = data[key]
     for table_name, t in data.items():
-        if not isinstance(t, dict):
+        if not isinstance(t, dict) or (group and table_name == "patches"):
             continue
-        t = cast(dict[str, object], t)
+        t = defaults | cast(dict[str, object], t)
 
         if (arch := str(t.get("arch", "all"))) not in VALID_ARCHES:
             raise ValueError(f"Wrong arch '{arch}' for '{table_name}'")
@@ -126,6 +160,7 @@ def parse_app_entries(data: dict[str, object], main: Config) -> list[AppEntry]:
 
         entries.append(AppEntry(
             table=table_name,
+            group=group,
             app_name=str(t.get("app-name", table_name.replace("-", " "))),
             brand=str(t.get("brand", main.brand)),
             arch=arch,
@@ -138,7 +173,7 @@ def parse_app_entries(data: dict[str, object], main: Config) -> list[AppEntry]:
             cli_source=str(t.get("cli-source", main.cli_source)),
             cli_version=str(t.get("cli-version", main.cli_version)),
             skip_sigcheck=_parse_bool(t, "skip-sigcheck", False),
-            enabled=_parse_bool(t, "enabled", True),
+            enabled=_parse_bool(t, "enabled", True) and enabled,
             changelog_keywords=keywords,
             track_apk=_parse_bool(t, "track-apk", main.track_apk),
         ))

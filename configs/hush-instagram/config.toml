@@ -1,0 +1,12 @@
+brand = "hush-instagram"
+enabled = true
+version = "auto"
+
+[patches]
+"github:SysAdminDoc/HushGram" = []
+
+[HushGram]
+app-name = "Instagram"
+apkmirror-dlurl = "https://www.apkmirror.com/apk/instagram/instagram-instagram"
+uptodown-dlurl = "https://instagram.en.uptodown.com/android"
+patcher-args = "-e 'Change version code' -e 'Pure black dark mode'"
