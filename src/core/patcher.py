@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from threading import Timer
 
 from src.core.config import PatchSpec
 from src.core.logger import pr, wpr
@@ -41,17 +42,30 @@ def _run_java(*args: str | Path, capture: bool = True, timeout: int = 600) -> st
     else:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         lines: list[str] = []
+        timed_out = False
+
+        def stop_java() -> None:
+            nonlocal timed_out
+            if proc.poll() is None:
+                timed_out = True
+                proc.kill()
+
+        # Reading stdout can block even when Java has stopped producing output.
+        timer = Timer(timeout, stop_java)
+        timer.start()
         try:
             assert proc.stdout is not None
-            for line in proc.stdout:
-                sys.stdout.write(line)
-                sys.stdout.flush()
-                lines.append(line)
-            returncode = proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
-            raise
+            with proc.stdout:
+                for line in proc.stdout:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                    lines.append(line)
+            returncode = proc.wait()
+        finally:
+            timer.cancel()
+            timer.join()
+        if timed_out:
+            raise subprocess.TimeoutExpired(cmd, timeout)
         combined = "".join(lines)
     if returncode != 0:
         redacted = _SECRET_PATTERNS.sub(r"\1***", combined)

@@ -35,7 +35,10 @@ class BuilderError(Exception):
 def _make_scraper(source: str, net: NetworkManager) -> BaseScraper:
     from src.scrapers.apkmirror import APKMirrorScraper
     from src.scrapers.github import GitHubScraper
+    from src.scrapers.uptodown import UptodownScraper
     match source:
+        case "uptodown":
+            return UptodownScraper(net)
         case "apkmirror":
             return APKMirrorScraper(net)
         case "github":
@@ -55,24 +58,29 @@ def _find_pkg_name(entry: AppEntry, scrapers: dict[str, BaseScraper]) -> tuple[s
             failed.add(src)
     raise BuilderError("Package name not found")
 
+def _latest_version(entry: AppEntry, scrapers: dict[str, BaseScraper], pkg_name: str, dl_from: str) -> str:
+    sources = list(entry.dl_urls)
+    for src in sources[sources.index(dl_from):]:
+        try:
+            metadata = scrapers[src].cached_metadata(entry.dl_urls[src])
+            if metadata.pkg_name == pkg_name and metadata.versions:
+                return get_highest_ver(metadata.versions)
+        except (NetworkError, ScraperError) as exc:
+            wpr(f"Could not list versions from '{src}': {exc}")
+    raise BuilderError("Could not determine version")
+
 def _resolve_version(entry: AppEntry, patcher: PatcherCLI, list_patches: str, pkg_name: str, dl_from: str, scrapers: dict[str, BaseScraper], arch: str) -> tuple[str, str | None, bool]:
     vcode = None
     if entry.version not in ("auto", "latest", "exp"):
         version, is_custom = entry.version, True
     elif entry.version == "latest":
-        versions = scrapers[dl_from].cached_metadata(entry.dl_urls[dl_from]).versions
-        version = get_highest_ver(versions) if versions else ""
-        if not version:
-            raise BuilderError("Could not determine version")
+        version = _latest_version(entry, scrapers, pkg_name, dl_from)
         is_custom = True
     elif (v := patcher.get_last_supported_version(list_patches, pkg_name, entry.patches, arch=arch, experimental=entry.version == "exp")):
         version, vcode = v
         is_custom = "-" in version
     else:
-        versions = scrapers[dl_from].cached_metadata(entry.dl_urls[dl_from]).versions
-        version = get_highest_ver(versions) if versions else ""
-        if not version:
-            raise BuilderError("Could not determine version")
+        version = _latest_version(entry, scrapers, pkg_name, dl_from)
         is_custom = entry.version != "auto"
 
     vcode_str = f" (versionCode: {vcode})" if vcode else ""
@@ -99,6 +107,8 @@ def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrap
         url = entry.dl_urls[src]
         pr(f"Downloading '{entry.table}' from '{src}'")
         try:
+            if src == "uptodown" and scrapers[src].cached_metadata(url).pkg_name != pkg_name:
+                raise ScraperError(f"Uptodown package does not match {pkg_name}")
             return scrapers[src].download(url, version, stock_apk, arch, entry.dpi, version_code=version_code)
         except (NetworkError, ScraperError) as exc:
             epr(f"Failed to fetch '{entry.table}' from '{src}' (version='{version}', arch='{arch}'): {exc}")
