@@ -2,11 +2,13 @@ name: Update Dependencies
 
 on:
   schedule:
-    # Run every Saturday at 00:00 UTC
-    - cron: '0 0 * * 6'
+    # Saturday at 08:17 and 16:17 in Dhaka (UTC+6).
+    - cron: '17 2 * * 6'
+    - cron: '17 10 * * 6'
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -17,29 +19,49 @@ jobs:
   update-deps:
     runs-on: ubuntu-latest
     steps:
+      - name: Check for a successful update
+        id: previous
+        if: github.event.schedule == '17 10 * * 6'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          today=$(date -u +%F)
+          runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/update-dependencies.yml/runs" \
+            -f branch="$GITHUB_REF_NAME" -f event=schedule -f status=success \
+            -f created="$today" --jq '.total_count') || runs=0
+          if (( runs > 0 )); then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "The scheduled dependency check already succeeded today." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Checkout repository
+        if: steps.previous.outputs.skip != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Install uv
+        if: steps.previous.outputs.skip != 'true'
         uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           python-version: "3.15"
           enable-cache: false
 
       - name: Upgrade uv.lock
+        if: steps.previous.outputs.skip != 'true'
         run: uv lock --upgrade
 
       - name: Commit and push changes
+        if: steps.previous.outputs.skip != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add uv.lock
           if git diff --cached --quiet; then
-            echo "All dependencies in uv.lock are already up to date."
+            echo "All dependencies in uv.lock are already up to date." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git commit -m "chore(deps): upgrade dependencies in uv.lock"
-          git push origin HEAD:${{ github.ref_name }}
+          git push origin "HEAD:$GITHUB_REF_NAME"
+          echo "Updated uv.lock in $(git rev-parse --short HEAD)." >> "$GITHUB_STEP_SUMMARY"
 
