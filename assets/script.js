@@ -1341,7 +1341,7 @@ if (!document.getElementById("spinner-style")) {
 // --- Web Push Notifications Manager ---
 (function () {
   const VAPID_PUBLIC_KEY =
-    "BKHQ6jfcI8aUOUHR10SH2DmKDTEz9kX9thkdzR-8ZEY462f8LMutAfe9XLcxMnFye4rCS1tZ0i3Gnx1oNy-tjmE";
+    "BEoe8wq-pTq9EpxkDDB9i-l_-aUda9y8MF8vMcn0j4XCB1rajklpx_XvTOPBEGWQNcq3NRmsYaZgfC-hfL0OX7s";
 
   function urlBase64ToUint8Array(base64String) {
     const padding = "=".repeat((4 - (base64String.length % 4)) % 4);

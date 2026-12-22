@@ -21,8 +21,6 @@ from src.core.logger import abort, epr, pr
 
 DEFAULT_SUPABASE_URL = "https://anikploodichlpgfymiq.supabase.co"
 DEFAULT_SUPABASE_KEY = "sb_publishable_r6Q5fgqVFu9TkH21jtmGjw_9MRXOYz8"
-DEFAULT_VAPID_PUBLIC_KEY = "BKHQ6jfcI8aUOUHR10SH2DmKDTEz9kX9thkdzR-8ZEY462f8LMutAfe9XLcxMnFye4rCS1tZ0i3Gnx1oNy-tjmE"
-DEFAULT_VAPID_PRIVATE_KEY = "REDACTED_VAPID_PRIVATE_KEY"
 DEFAULT_CLAIMS_EMAIL = "mailto:mahfu63@gmail.com"
 DEFAULT_STALE_DAYS = 30
 DEFAULT_PUSH_TTL = 43200  # 12 hours
@@ -320,7 +318,7 @@ def notify(brand: str, final_md_path: str = "final.md") -> None:
             "pywebpush is required to send push notifications. Run with: uv run --with pywebpush ..."
         )
 
-    vapid_private_key = os.getenv("VAPID_PRIVATE_KEY", DEFAULT_VAPID_PRIVATE_KEY)
+    vapid_private_key = os.getenv("VAPID_PRIVATE_KEY")
     if not vapid_private_key:
         epr("VAPID_PRIVATE_KEY not set in secrets, skipping Web Push notification")
         return
