@@ -104,6 +104,14 @@ def _format_app_list(names: list[str]) -> str:
 
 
 def _build_payload(target: str, final_md: Path | None = None) -> dict[str, Any]:
+    if target.strip().lower() == "test":
+        return {
+            "title": "Patchpile",
+            "body": "test",
+            "tag": "patchpile-test",
+            "data": {"url": SITE_URL, "site_url": SITE_URL},
+        }
+
     apps: list[str] = []
 
     # 1. Parse final_md if available
@@ -151,14 +159,18 @@ def _build_payload(target: str, final_md: Path | None = None) -> dict[str, Any]:
     }
 
 
+def _supabase_headers(key: str) -> dict[str, str]:
+    headers = {"apikey": key}
+    if not key.startswith(("sb_secret_", "sb_publishable_")):
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
+
+
 def fetch_subscriptions(
     supabase_url: str, supabase_key: str
 ) -> list[dict[str, Any]] | None:
     url = f"{supabase_url.rstrip('/')}/rest/v1/push_subscriptions?select=id,endpoint,p256dh,auth,user_agent,updated_at"
-    headers = {
-        "apikey": supabase_key,
-        "Authorization": f"Bearer {supabase_key}",
-    }
+    headers = _supabase_headers(supabase_key)
     with curl_requests.Session() as session:
         resp = session.get(url, headers=headers, timeout=(5, 10))
         if resp.status_code != 200:
@@ -176,11 +188,7 @@ def fetch_subscriptions(
 
 def delete_subscription(supabase_url: str, supabase_key: str, endpoint: str) -> bool:
     url = f"{supabase_url.rstrip('/')}/rest/v1/push_subscriptions?endpoint=eq.{quote(endpoint, safe='')}"
-    headers = {
-        "apikey": supabase_key,
-        "Authorization": f"Bearer {supabase_key}",
-        "Prefer": "return=representation",
-    }
+    headers = _supabase_headers(supabase_key) | {"Prefer": "return=representation"}
     try:
         with curl_requests.Session() as session:
             resp = session.delete(url, headers=headers, timeout=(5, 10))
