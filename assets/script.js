@@ -198,124 +198,70 @@ function showToast(message, duration = 4500) {
     return `${days} days ago`;
   }
 
-  let rateLimitRemaining = null;
-  let rateLimitTriggered = false;
-  let rateLimitResetAt = null;
-  let rateLimitTimer = null;
-  let localManifest = null;
+  let localManifest;
+  let pendingManifest;
+  const manifestUrls = [
+    "https://raw.githubusercontent.com/mahfujarr/patchpile/main/assets/releases.json",
+    new URL("./assets/releases.json", document.baseURI).href,
+  ];
 
-  function formatCountdown(ms) {
-    const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${minutes}m ${seconds}s`;
-  }
-
-  function showTopWarning(message) {
-    const warningEl = document.getElementById("top-warning");
-    if (!warningEl) return;
-    warningEl.textContent = message;
-    warningEl.hidden = false;
-  }
-
-  function hideTopWarning() {
-    const warningEl = document.getElementById("top-warning");
-    if (!warningEl) return;
-    warningEl.textContent = "";
-    warningEl.hidden = true;
-  }
-
-  function updateRateLimitWarning() {
-    const warningEl = document.getElementById("top-warning");
-    if (!warningEl || !rateLimitResetAt) return;
-
-    const remainingMs = rateLimitResetAt - Date.now();
-    if (remainingMs <= 0) {
-      hideTopWarning();
-      rateLimitResetAt = null;
-      rateLimitTriggered = false;
-      if (rateLimitTimer) {
-        clearInterval(rateLimitTimer);
-        rateLimitTimer = null;
-      }
-      location.reload();
-      return;
+  function getLocalManifest(forceFresh = false) {
+    if (pendingManifest) {
+      return forceFresh && !pendingManifest.fresh
+        ? pendingManifest.promise.catch(() => {}).then(() => getLocalManifest(true))
+        : pendingManifest.promise;
     }
+    if (localManifest && !forceFresh) return Promise.resolve(localManifest);
+    if (forceFresh) localManifest = undefined;
 
-    const resetTime = new Date(rateLimitResetAt).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-
-    showTopWarning(
-      `⚠ GitHub API rate limit reached. Direct links may be unavailable until ${resetTime} (${formatCountdown(remainingMs)} remaining).`,
-    );
-  }
-
-  function startRateLimitCountdown(resetEpochSeconds) {
-    if (!resetEpochSeconds) return;
-
-    rateLimitResetAt = Number(resetEpochSeconds) * 1000;
-    if (rateLimitTimer) clearInterval(rateLimitTimer);
-
-    updateRateLimitWarning();
-    rateLimitTimer = setInterval(() => {
-      updateRateLimitWarning();
-    }, 1000);
-  }
-
-  async function getLocalManifest(forceFresh = false) {
-    if (!localManifest || forceFresh) {
-      const cacheBust = forceFresh ? `?t=${Date.now()}` : "";
-
-      // If a hard refresh is requested (e.g. Refresh button), fetch directly via GitHub Contents API
-      // to bypass Fastly's 5-minute CDN cache on raw.githubusercontent.com
-      if (forceFresh) {
-        try {
-          const apiRes = await fetch(
-            "https://api.github.com/repos/mahfujarr/patchpile/contents/assets/releases.json",
-            {
-              headers: { Accept: "application/vnd.github.raw+json" },
-              cache: "no-store",
-            },
-          );
-          if (apiRes.ok) {
-            localManifest = await apiRes.json();
-            return localManifest;
-          }
-        } catch (_) {}
-      }
-
-      try {
-        const manifestRes = await fetch(
-          `https://raw.githubusercontent.com/mahfujarr/patchpile/main/assets/releases.json${cacheBust}`,
-          {
-            cache: forceFresh ? "reload" : "no-store",
-          },
-        );
-        if (manifestRes.ok) {
-          localManifest = await manifestRes.json();
-          return localManifest;
+    const promise = fetchManifest(forceFresh)
+      .then((manifest) => {
+        localManifest = manifest;
+        const timestamp = manifest?.generated_at;
+        const label = document.getElementById("manifest-generated");
+        const value = document.getElementById("manifest-generated-at");
+        if (label && value) {
+          label.hidden = !timestamp || !Number.isFinite(Date.parse(timestamp));
+          if (!label.hidden) value.textContent = formatBuiltAt(timestamp).trim();
         }
-      } catch (_) {}
-
-      const localRes = await fetch(`./assets/releases.json${cacheBust}`, {
-        cache: forceFresh ? "reload" : "no-store",
+        return manifest;
+      })
+      .finally(() => {
+        pendingManifest = undefined;
       });
-      if (!localRes.ok) throw new Error(`HTTP ${localRes.status}`);
-      localManifest = await localRes.json();
-    }
-    return localManifest;
+    pendingManifest = { promise, fresh: forceFresh };
+    return promise;
   }
 
-  async function getReleasesList(repo, forceFresh = false) {
-    const manifest = await getLocalManifest(forceFresh);
-    const manifestReleases = manifest?.repos?.[repo];
-    if (!Array.isArray(manifestReleases)) {
-      throw new Error("Release manifest has no data for this repository");
+  async function fetchManifest(forceFresh) {
+    if (forceFresh && window.caches) {
+      try {
+        await Promise.all((await caches.keys()).map(async (name) => {
+          const cache = await caches.open(name);
+          await Promise.all(manifestUrls.map((url) => cache.delete(url, { ignoreSearch: true })));
+        }));
+      } catch (error) {
+        console.warn("Could not clear cached release manifests:", error);
+      }
     }
-    return manifestReleases;
+
+    const cacheBust = forceFresh ? `?t=${Date.now()}` : "";
+
+    let lastError;
+    for (const url of manifestUrls) {
+      try {
+        const response = await fetch(`${url}${cacheBust}`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const manifest = await response.json();
+        if (!Array.isArray(manifest?.upstream_releases) || !manifest?.repos) {
+          throw new Error("Release manifest format is unavailable");
+        }
+        return manifest;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
   }
 
   function pickLatestMatchingRelease(releases, patchSource) {
@@ -650,7 +596,7 @@ function showToast(message, duration = 4500) {
   }
 
   let whatsNewListenersAttached = false;
-  function setupWhatsNew(releases) {
+  function setupWhatsNew(releases, upstreamReleases) {
     const section = document.getElementById("whats-new-section");
     if (!section || !Array.isArray(releases) || releases.length === 0) return;
 
@@ -664,7 +610,6 @@ function showToast(message, duration = 4500) {
     const runsBar = document.getElementById("wn-runs-bar");
     const brandEl = document.getElementById("wn-summary-brand");
     const sepEl = document.getElementById("wn-summary-sep");
-    const tagEl = document.getElementById("wn-release-tag");
     const timeEl = document.getElementById("wn-release-time");
     const linkEl = document.getElementById("wn-release-link");
     const appsListEl = document.getElementById("wn-apps-list");
@@ -673,7 +618,7 @@ function showToast(message, duration = 4500) {
     const expandBtn = document.getElementById("wn-expand-btn");
     const upstreamLinkEl = document.getElementById("wn-upstream-link");
 
-    function renderRelease(rel, isLatest) {
+    function renderRelease(rel) {
       if (!rel) return;
 
       if (brandEl) {
@@ -692,7 +637,7 @@ function showToast(message, duration = 4500) {
       }
 
       // Upstream patch version resolution
-      const upstream = rel.upstream_release;
+      const upstream = upstreamReleases?.[rel.upstream_id];
       let patchStr = upstream?.tag_name || "";
       if (!patchStr && rel.body) {
         const pMatch = rel.body.match(/Patches:\s*`?([^`\r\n]+)`?/i);
@@ -945,7 +890,7 @@ function showToast(message, duration = 4500) {
           });
           pill.classList.add("active");
           pill.setAttribute("aria-selected", "true");
-          renderRelease(rel, index === 0);
+          renderRelease(rel);
         });
 
         runsBar.append(pill);
@@ -953,7 +898,7 @@ function showToast(message, duration = 4500) {
     }
 
     // Initial render of latest release
-    renderRelease(recentRuns[0], true);
+    renderRelease(recentRuns[0]);
   }
 
   // --- Initialize What's New Section ---
@@ -962,7 +907,7 @@ function showToast(message, duration = 4500) {
       const manifest = await getLocalManifest();
       const releases = manifest?.repos?.["mahfujarr/patchpile"];
       if (Array.isArray(releases) && releases.length > 0) {
-        setupWhatsNew(releases);
+        setupWhatsNew(releases, manifest.upstream_releases);
       }
     } catch (e) {
       console.warn("What's New section failed to initialize:", e);
@@ -1024,18 +969,15 @@ function showToast(message, duration = 4500) {
     nextCheckTimerInterval = setInterval(updateTimer, 1000);
   }
 
-  async function fetchLatestCiRun(forceFresh = false) {
+  async function fetchLatestCiRun() {
     if (isFetchingCiRun) return;
     isFetchingCiRun = true;
     const el = document.getElementById("last-sync-date");
 
     try {
-      const cacheBust = forceFresh ? `&_t=${Date.now()}` : "";
       const res = await fetch(
-        `https://api.github.com/repos/mahfujarr/patchpile/actions/workflows/ci.yml/runs?per_page=1${cacheBust}`,
-        {
-          cache: forceFresh ? "reload" : "no-store",
-        },
+        "https://api.github.com/repos/mahfujarr/patchpile/actions/workflows/ci.yml/runs?per_page=1",
+        { cache: "no-store" },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -1049,7 +991,7 @@ function showToast(message, duration = 4500) {
       startNextCheckCountdown(runDate);
     } catch (_) {
       try {
-        const manifest = await getLocalManifest(forceFresh);
+        const manifest = await getLocalManifest();
         const lastSync = manifest?.actions?.last_sync;
         if (lastSync) {
           if (el) el.textContent = formatBuiltAt(lastSync);
@@ -1071,8 +1013,10 @@ function showToast(message, duration = 4500) {
   fetchLatestCiRun();
 
   // --- Application Release Mapping Engine ---
-  async function updateAllReleaseCards(forceFresh = false) {
+  async function updateAllReleaseCards(manifest) {
+    const manifestPromise = manifest ? Promise.resolve(manifest) : getLocalManifest();
     const repoGroups = {};
+    let allLinksUpdated = true;
     releaseCards.forEach((card) => {
       const repo = card.dataset.repo;
       (repoGroups[repo] = repoGroups[repo] || []).push(card);
@@ -1080,27 +1024,30 @@ function showToast(message, duration = 4500) {
 
     for (const [repo, group] of Object.entries(repoGroups)) {
       let releases;
+      let upstreamReleases;
       try {
-        releases = await getReleasesList(repo, forceFresh);
-      } catch (e) {
-        if (e.message === "GitHub API rate limited") {
-          rateLimitTriggered = true;
-        } else {
-          group.forEach((card) => {
-            const dlBtn =
-              card.querySelector(":scope > .dl-btn") ||
-              card.querySelector(".dl-btn");
-            if (dlBtn) {
-              dlBtn.textContent = `⚠ ${e.message}`;
-              dlBtn.classList.add("error");
-            }
-            card.querySelector(".f-size")?.remove();
-            card.querySelector(".f-built")?.remove();
-            card
-              .querySelector(".changelog-content")
-              ?.replaceChildren("Release notes are unavailable right now.");
-          });
+        const releaseManifest = await manifestPromise;
+        releases = releaseManifest?.repos?.[repo];
+        upstreamReleases = releaseManifest?.upstream_releases;
+        if (!Array.isArray(releases)) {
+          throw new Error("Release manifest has no data for this repository");
         }
+      } catch (e) {
+        allLinksUpdated = false;
+        group.forEach((card) => {
+          const dlBtn =
+            card.querySelector(":scope > .dl-btn") ||
+            card.querySelector(".dl-btn");
+          if (dlBtn) {
+            dlBtn.textContent = `⚠ ${e.message}`;
+            dlBtn.classList.add("error");
+          }
+          card.querySelector(".f-size")?.remove();
+          card.querySelector(".f-built")?.remove();
+          card
+            .querySelector(".changelog-content")
+            ?.replaceChildren("Release notes are unavailable right now.");
+        });
         continue;
       }
 
@@ -1131,7 +1078,7 @@ function showToast(message, duration = 4500) {
         }
 
         if (!data || !asset) {
-          const appParent = card.closest(".app");
+          allLinksUpdated = false;
           if (dlBtn) {
             dlBtn.textContent = "⚠ Build not found";
             dlBtn.classList.add("error");
@@ -1172,7 +1119,7 @@ function showToast(message, duration = 4500) {
           }
         }
 
-        updateChangelog(card, data.upstream_release || null);
+        updateChangelog(card, upstreamReleases?.[data.upstream_id] ?? null);
         if (sizeEl) {
           sizeEl.textContent = formatBytes(asset.size);
           sizeEl.classList.remove("skel");
@@ -1206,36 +1153,27 @@ function showToast(message, duration = 4500) {
           builtEl.classList.remove("skel");
         }
 
-        card.dataset.releaseTime = data.published_at || data.created_at || "";
       });
     }
-
-    if (rateLimitTriggered) {
-      updateRateLimitWarning();
-    } else {
-      hideTopWarning();
-    }
+    return allLinksUpdated;
   }
 
   // Initial render of all release cards
-  updateAllReleaseCards(false);
+  updateAllReleaseCards();
 
   // --- Downloader (YTindir) Pipeline Setup ---
   async function updateDownloader(manifest) {
     const row =
-      document.getElementById("ytindir-row") ||
-      document.getElementById("ytdlnis-row");
-    if (!row) return;
+      document.getElementById("ytindir-row");
+    if (!row) return true;
     const versionEl =
-      document.getElementById("ytindir-version") ||
-      document.getElementById("ytdlnis-version");
+      document.getElementById("ytindir-version");
     const linkEl =
-      document.getElementById("ytindir-link") ||
-      document.getElementById("ytdlnis-link");
+      document.getElementById("ytindir-link");
 
     try {
       const m = manifest || (await getLocalManifest());
-      const data = m?.ytindir || m?.ytdlnis;
+      const data = m?.ytindir;
       if (data) {
         const asset =
           (data.assets || []).find(
@@ -1247,12 +1185,15 @@ function showToast(message, duration = 4500) {
           (data.assets || []).find((a) =>
             a.name.toLowerCase().endsWith(".apk"),
           );
-        if (asset && linkEl) linkEl.href = asset.browser_download_url;
+        if (!asset?.browser_download_url || !linkEl) return false;
+        linkEl.href = asset.browser_download_url;
         if (data.tag_name && versionEl) {
-          versionEl.textContent = ` (${data.tag_name.replace(/^v/, "v")})`;
+          versionEl.textContent = ` (${data.tag_name})`;
         }
+        return true;
       }
     } catch (e) {}
+    return false;
   }
 
   updateDownloader();
@@ -1267,25 +1208,29 @@ function showToast(message, duration = 4500) {
       refreshBtn.style.pointerEvents = "none";
 
       try {
-        // Hard-fetch fresh manifest bypassing browser & CDN caches
+        const previousTimestamp = localManifest?.generated_at;
+        // Request a fresh copy of releases.json.
         const freshManifest = await getLocalManifest(true);
 
         // Instantly refresh all release cards & download links in DOM
-        await updateAllReleaseCards(true);
+        const appLinksUpdated = await updateAllReleaseCards(freshManifest);
 
         // Instantly refresh downloader link
-        await updateDownloader(freshManifest);
+        const downloaderUpdated = await updateDownloader(freshManifest);
 
         // Instantly refresh What's New section
         const freshReleases = freshManifest?.repos?.["mahfujarr/patchpile"];
         if (Array.isArray(freshReleases) && freshReleases.length > 0) {
-          setupWhatsNew(freshReleases);
+          setupWhatsNew(freshReleases, freshManifest.upstream_releases);
         }
 
-        // Hard refresh CI run status
-        await fetchLatestCiRun(true);
-
-        showToast("All release links refreshed to latest!");
+        if (!appLinksUpdated || !downloaderUpdated) {
+          showToast("Partial refresh. Some download links couldn’t be updated.");
+        } else if (previousTimestamp && previousTimestamp === freshManifest.generated_at) {
+          showToast("Release manifest hasn’t changed yet.");
+        } else {
+          showToast("All release links refreshed.");
+        }
       } catch (err) {
         console.error("Failed to refresh release links:", err);
         showToast("Failed to refresh: " + (err.message || "Network error"));
@@ -1510,7 +1455,6 @@ if (!document.getElementById("spinner-style")) {
       try {
         const endpoint = currentSub.endpoint;
         await currentSub.unsubscribe();
-        localStorage.setItem("patchpile-notif-enabled", "false");
         updateUiState("inactive");
         showToast("🔕 Release notifications turned off.");
         try {
@@ -1568,7 +1512,6 @@ if (!document.getElementById("spinner-style")) {
         throw error;
       }
 
-      localStorage.setItem("patchpile-notif-enabled", "true");
       updateUiState("active");
       showToast(
         "🔔 Notifications enabled! You'll be notified instantly when new builds are published.",

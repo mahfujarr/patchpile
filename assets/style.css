@@ -491,22 +491,6 @@ h1 .accent {
   font-weight: 500;
 }
 
-.top-warning {
-  margin: 22px 0 0;
-  padding: 12px 14px;
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.12);
-  color: var(--text-dim);
-  border-radius: 10px;
-  font-size: 13px;
-  line-height: 1.5;
-  font-weight: 600;
-}
-
-.top-warning[hidden] {
-  display: none;
-}
-
 /* ---------- What's New Section ---------- */
 .whats-new {
   margin-top: 10px;

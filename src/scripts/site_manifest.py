@@ -13,6 +13,52 @@ CHANGELOG_URL = re.compile(
     r"https://github\.com/([^/\s]+/[^/\s]+)/releases/tag/([^\s)]+)"
 )
 
+RELEASE_FIELDS = ("tag_name", "name", "body", "html_url", "draft", "published_at", "created_at")
+ASSET_FIELDS = ("name", "browser_download_url", "size", "updated_at")
+UPSTREAM_FIELDS = ("tag_name", "body", "html_url")
+
+
+def select_fields(record: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    return {field: record[field] for field in fields if field in record}
+
+
+def compact_release(release: dict[str, Any]) -> dict[str, Any]:
+    item = select_fields(release, RELEASE_FIELDS)
+    assets = cast(list[dict[str, Any]], release.get("assets") or [])
+    item["assets"] = [
+        select_fields(asset, ASSET_FIELDS)
+        for asset in assets
+        if str(asset.get("name") or "").lower().endswith(".apk")
+    ]
+    return item
+
+
+def compact_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
+    upstream_records: list[dict[str, Any]] = []
+    upstream_ids: dict[tuple[str, ...], int] = {}
+    repos: dict[str, list[dict[str, Any]]] = {}
+    source_repos = cast(dict[str, list[dict[str, Any]]], manifest["repos"])
+    for repo, releases in source_repos.items():
+        items: list[dict[str, Any]] = []
+        for release in releases:
+            item = compact_release(release)
+            if upstream := cast(dict[str, Any] | None, release.get("upstream_release")):
+                key = tuple(str(upstream.get(field) or "") for field in UPSTREAM_FIELDS)
+                if key not in upstream_ids:
+                    upstream_ids[key] = len(upstream_records)
+                    upstream_records.append(dict(zip(UPSTREAM_FIELDS, key, strict=True)))
+                item["upstream_id"] = upstream_ids[key]
+            items.append(item)
+        repos[repo] = items
+
+    ytindir = manifest.get("ytindir")
+    return {
+        **manifest,
+        "repos": repos,
+        "upstream_releases": upstream_records,
+        "ytindir": compact_release(cast(dict[str, Any], ytindir)) if isinstance(ytindir, dict) else ytindir,
+    }
+
 
 def fetch_json(url: str, token: str) -> Any:
     headers = {
@@ -106,7 +152,10 @@ def main() -> None:
         "actions": {"last_sync": last_sync},
         "ytindir": ytindir,
     }
-    args.output.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    args.output.write_text(
+        json.dumps(compact_manifest(manifest), ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":
