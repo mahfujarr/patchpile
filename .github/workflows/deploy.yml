@@ -3,14 +3,8 @@ name: Deploy site
 on:
   push:
     branches: ["main"]
-    paths:
-      - "index.html"
-      - "sw.js"
-      - "assets/script.js"
-      - "assets/vendor/**"
-      - "assets/style.css"
-      - "assets/favicon.svg"
-      - "assets/fonts/**"
+    paths-ignore:
+      - "assets/releases.json"
 
   workflow_dispatch:
 
