@@ -32,7 +32,7 @@ def _require_ci(script: str) -> None:
     if not IS_GITHUB:
         wpr(f"'{script}' running outside GitHub Actions environment")
 
-def _fetch_latest_release(source: str, net: NetworkManager, version: str = "latest") -> tuple[str, str]:
+def _fetch_latest_release(source: str, net: NetworkManager, version: str = "latest") -> tuple[str, str, str]:
     scheme, clean_src = source.split(":", 1)
     upstream_rel: dict[str, Any]
     if scheme == "gitlab":
@@ -61,28 +61,33 @@ def _fetch_latest_release(source: str, net: NetworkManager, version: str = "late
         upstream_rel = json.loads(net.get(f"https://api.github.com/repos/{clean_src}/releases/latest", headers=net.gh_headers))
         changelog_text = str(upstream_rel.get("body") or "")
         upstream_date = str(upstream_rel.get("published_at") or "")
-    return changelog_text, upstream_date
+    return changelog_text, upstream_date, str(upstream_rel.get("tag_name") or "")
 
-def _patch_updates(entries: list[AppEntry], net: NetworkManager, our_date: str, published: dict[str, str]) -> tuple[bool, str]:
+def _patch_updates(entries: list[AppEntry], net: NetworkManager, our_date: str, published: dict[str, str], upstream_versions: dict[str, str] | None = None) -> tuple[bool, str]:
     # Manifests need no timestamp. Compare the version recorded by the last build.
     sources = dict.fromkeys((src, spec["version"]) for entry in entries for src, spec in entry.patches.items())
     changes: list[str] = []
     for src, version in sources:
         if src.startswith(("codeberg:", "json:")):
             release = resolve_bundle(src, version, "mpp", net)
+            if upstream_versions is not None and release.version:
+                upstream_versions[src] = release.version
             if published.get(release.key) != release.version:
                 changes.append(release.notes)
         elif src.startswith(("github:", "gitlab:")):
-            notes, date = _fetch_latest_release(src, net, version)
+            notes, date, tag = _fetch_latest_release(src, net, version)
+            if upstream_versions is not None and tag:
+                upstream_versions[src] = tag
             if not our_date or (date and datetime.fromisoformat(date) > datetime.fromisoformat(our_date)):
                 changes.append(notes)
     return bool(changes), "\n".join(changes) if all(changes) else ""
 
 
-def _fetch_our_releases(repo: str, net: NetworkManager) -> tuple[dict[str, str], dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+def _fetch_our_releases(repo: str, net: NetworkManager) -> tuple[dict[str, str], dict[str, dict[str, str]], dict[str, dict[str, str]], dict[str, str]]:
     our_releases_by_brand: dict[str, str] = {}
     built_versions_by_brand: dict[str, dict[str, str]] = {}
     published: dict[str, dict[str, str]] = {}
+    published_patches: dict[str, str] = {}
     try:
         our_releases_raw = net.get(f"https://api.github.com/repos/{repo}/releases?per_page=100", headers=net.gh_headers)
         releases: list[dict[str, Any]] = json.loads(our_releases_raw)
@@ -100,6 +105,9 @@ def _fetch_our_releases(repo: str, net: NetworkManager) -> tuple[dict[str, str],
             if pub_date and (brand not in our_releases_by_brand or datetime.fromisoformat(pub_date) > datetime.fromisoformat(our_releases_by_brand[brand])):
                 our_releases_by_brand[brand] = pub_date
             brand_built = built_versions_by_brand.setdefault(brand, {})
+            if brand not in published_patches:
+                patch_assets = re.findall(r"^>.*?Patches:\s*`([^`]+)`", rel.get("body") or "", re.MULTILINE)
+                published_patches[brand] = ", ".join(dict.fromkeys(patch_assets))
             for key, version in re.findall(r"<!-- patchpile:([a-f0-9]{16}):([^\s]+) -->", rel.get("body") or ""):
                 published.setdefault(brand, {}).setdefault(key, version)
             for asset in rel.get("assets", []):
@@ -110,7 +118,7 @@ def _fetch_our_releases(repo: str, net: NetworkManager) -> tuple[dict[str, str],
                         brand_built[base_name] = ver
     except Exception as exc:
         epr(f"Failed to fetch our releases: {exc}")
-    return our_releases_by_brand, built_versions_by_brand, published
+    return our_releases_by_brand, built_versions_by_brand, published, published_patches
 
 def is_newer_version(new_ver: str, old_ver: str | None) -> bool:
     if not old_ver:
@@ -175,7 +183,7 @@ def get_matrix(source: str) -> None:
         with NetworkManager() as net:
             repo = os.getenv("GITHUB_REPOSITORY")
             if repo and patches_source:
-                our_releases_by_brand, built_versions_by_brand, published = _fetch_our_releases(repo, net)
+                our_releases_by_brand, built_versions_by_brand, published, _ = _fetch_our_releases(repo, net)
                 our_date = our_releases_by_brand.get(source_lower, "")
                 try:
                     patches_updated, changelog_text = _patch_updates(staged, net, our_date, published.get(source_lower, {}))
@@ -243,22 +251,31 @@ def check_builds_needed(force_all: bool = False) -> None:
         abort("GITHUB_REPOSITORY environment variable is not set")
 
     with NetworkManager() as net:
-        our_releases_by_brand, built_versions_by_brand, published = _fetch_our_releases(repo, net)
+        our_releases_by_brand, built_versions_by_brand, published, published_patches = _fetch_our_releases(repo, net)
         scrapers: dict[str, Any] = {}
         brands_to_build: list[str] = []
 
-        rows: list[tuple[str, str, str, str, str, str]] = []
+        rows: list[tuple[str, ...]] = []
+        upstream_by_brand: dict[str, dict[str, str]] = {}
 
         def report(app: AppEntry, decision: str, found: str | None = None, source: str | None = None) -> None:
             brand = app.brand.lower().replace(" ", "-").replace("de-vanced", "devanced")
             base_name = f"{app.app_name.lower().replace(' ', '-')}-{brand}"
             built = built_versions_by_brand.get(brand, {}).get(base_name)
-            rows.append((brand, app.app_name, built or "-", found or "-", source or "-", decision))
+            upstream = upstream_by_brand.get(brand, {})
+            versions = ", ".join(upstream[src] for src in app.patches if src in upstream)
+            rows.append((
+                brand, app.app_name, built or "-", found or "-", source or "-",
+                published_patches.get(brand) or "-", versions or "-", decision,
+            ))
 
         for brand, patches_source in seen.items():
             our_date = our_releases_by_brand.get(brand, "")
             try:
-                patches_updated, changelog_text = _patch_updates(entries_by_brand[brand], net, our_date, published.get(brand, {}))
+                patches_updated, changelog_text = _patch_updates(
+                    entries_by_brand[brand], net, our_date, published.get(brand, {}),
+                    upstream_by_brand.setdefault(brand, {}),
+                )
             except ResourceNotFoundError:
                 epr(f"No upstream release found for '{patches_source}', skipping brand '{brand}'")
                 for app in entries_by_brand[brand]:
@@ -312,8 +329,8 @@ def check_builds_needed(force_all: bool = False) -> None:
         lines = [
             "## Version checks",
             "",
-            "| Patch source | App | Published APK | Found APK | APK source | Version check result |",
-            "| --- | --- | --- | --- | --- | --- |",
+            "| Patch source | App | Published APK | Found APK | APK source | Published patch assets | Upstream patch versions | Version check result |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         for row in rows:
             cells = (value.replace("|", "&#124;").replace("\n", " ").replace("\r", " ") for value in row)
