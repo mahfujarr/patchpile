@@ -41,10 +41,13 @@ jobs:
         run: |
           if [ "${{ inputs.force_build }}" = "true" ] || [ "${{ github.event.client_payload.force_build }}" = "true" ]; then
             echo "build_matrix=$(uv run python -m src.scripts.matrix get-matrix-force)" >> "$GITHUB_OUTPUT"
+            printf '## Version checks\n\nForced build requested. Automatic version checks skipped.\n' >> "$GITHUB_STEP_SUMMARY"
           elif [ -n "${{ github.event.client_payload.patch_source }}" ]; then
             echo "build_matrix=[\"${{ github.event.client_payload.patch_source }}\"]" >> "$GITHUB_OUTPUT"
+            printf '## Version checks\n\nBuild requested for a specific patch source. Automatic version checks skipped.\n' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "build_matrix=$(uv run python -m src.scripts.matrix get-matrix)" >> "$GITHUB_OUTPUT"
+            MATRIX=$(uv run python -m src.scripts.matrix get-matrix)
+            echo "build_matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Notify skipped build

@@ -17,6 +17,7 @@ import os
 import re
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from src.core.config import AppEntry, load_config
@@ -124,7 +125,7 @@ def is_newer_version(new_ver: str, old_ver: str | None) -> bool:
     full_old = tuple(int(x) for x in re.findall(r"\d+", old_ver))
     return full_new > full_old
 
-def _fetch_latest_source_version(entry: AppEntry, net: NetworkManager, scrapers: dict[str, Any]) -> str | None:
+def _fetch_latest_source_version(entry: AppEntry, net: NetworkManager, scrapers: dict[str, Any]) -> tuple[str | None, str | None]:
     from src.scrapers.apkmirror import APKMirrorScraper
     from src.scrapers.github import GitHubScraper
     from src.scrapers.uptodown import UptodownScraper
@@ -142,10 +143,10 @@ def _fetch_latest_source_version(entry: AppEntry, net: NetworkManager, scrapers:
         try:
             metadata = scrapers[src].cached_metadata(url)
             if metadata.versions:
-                return get_highest_ver(metadata.versions)
+                return get_highest_ver(metadata.versions), src
         except Exception as exc:
             epr(f"Failed to fetch source version for '{entry.table}' from '{src}': {exc}")
-    return None
+    return None, None
 
 def _load_entries() -> list[AppEntry]:
     return load_config()[1]
@@ -190,7 +191,7 @@ def get_matrix(source: str) -> None:
                 built_ver = brand_built.get(base_name)
                 has_new_apk = False
                 if entry.track_apk and entry.dl_urls and entry.version != "auto":
-                    source_ver = _fetch_latest_source_version(entry, net, scrapers)
+                    source_ver, _ = _fetch_latest_source_version(entry, net, scrapers)
                     if source_ver and is_newer_version(source_ver, built_ver):
                         has_new_apk = True
 
@@ -246,16 +247,28 @@ def check_builds_needed(force_all: bool = False) -> None:
         scrapers: dict[str, Any] = {}
         brands_to_build: list[str] = []
 
+        rows: list[tuple[str, str, str, str, str, str]] = []
+
+        def report(app: AppEntry, decision: str, found: str | None = None, source: str | None = None) -> None:
+            brand = app.brand.lower().replace(" ", "-").replace("de-vanced", "devanced")
+            base_name = f"{app.app_name.lower().replace(' ', '-')}-{brand}"
+            built = built_versions_by_brand.get(brand, {}).get(base_name)
+            rows.append((brand, app.app_name, built or "-", found or "-", source or "-", decision))
+
         for brand, patches_source in seen.items():
             our_date = our_releases_by_brand.get(brand, "")
             try:
                 patches_updated, changelog_text = _patch_updates(entries_by_brand[brand], net, our_date, published.get(brand, {}))
             except ResourceNotFoundError:
                 epr(f"No upstream release found for '{patches_source}', skipping brand '{brand}'")
+                for app in entries_by_brand[brand]:
+                    report(app, "Skipped / No upstream patch release")
                 continue
             except Exception as exc:
                 epr(f"Failed to fetch upstream release for '{patches_source}': {exc}")
                 brands_to_build.append(brand)
+                for app in entries_by_brand[brand]:
+                    report(app, "Patch source queued after patch lookup failed")
                 continue
 
             if patches_updated:
@@ -267,23 +280,46 @@ def check_builds_needed(force_all: bool = False) -> None:
                         break
                 if has_apps:
                     brands_to_build.append(brand)
+                    for app in entries_by_brand[brand]:
+                        report(app, "Patch source queued for patch update")
                     continue
 
             # Check if any app with track_apk has a newer version on source
             brand_built = built_versions_by_brand.get(brand, {})
             apk_update_found = False
             for app in entries_by_brand.get(brand, []):
+                if apk_update_found:
+                    report(app, "APK check skipped because another app triggered this source")
+                    continue
                 if not app.track_apk or not app.dl_urls or app.version == "auto":
+                    report(app, "No qualifying patch update / APK check skipped")
                     continue
                 base_name = f"{app.app_name.lower().replace(' ', '-')}-{brand}"
                 built_ver = brand_built.get(base_name)
-                source_ver = _fetch_latest_source_version(app, net, scrapers)
-                if source_ver and is_newer_version(source_ver, built_ver):
+                source_ver, source = _fetch_latest_source_version(app, net, scrapers)
+                if not source_ver:
+                    report(app, "No version returned by configured APK sources")
+                elif is_newer_version(source_ver, built_ver):
+                    report(app, "APK update triggered this patch source", source_ver, source)
                     apk_update_found = True
-                    break
+                else:
+                    report(app, "No APK update", source_ver, source)
 
             if apk_update_found:
                 brands_to_build.append(brand)
+
+    if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+        lines = [
+            "## Version checks",
+            "",
+            "| Patch source | App | Published APK | Found APK | APK source | Version check result |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+        for row in rows:
+            cells = (value.replace("|", "&#124;").replace("\n", " ").replace("\r", " ") for value in row)
+            lines.append("| " + " | ".join(cells) + " |")
+        with Path(summary).open("a", encoding="utf8") as output:
+            print("\n".join(lines), file=output)
 
     print(json.dumps(brands_to_build))
 
