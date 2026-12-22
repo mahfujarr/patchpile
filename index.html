@@ -18,12 +18,37 @@
   <meta name="twitter:title" content="patchpile - patched APK releases">
   <meta name="twitter:description"
     content="Ad-free, de-Googled APK builds of YouTube, YT Music, Google Photos and Instagram.">
-  <meta name="theme-color" content="#f7f7f7">
+  <meta name="theme-color" content="#f6f8fc">
   <script>
     (function () {
-      var saved = localStorage.getItem('patchpile-theme');
-      var theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-      document.documentElement.setAttribute('data-theme', theme);
+      const system = window.matchMedia("(prefers-color-scheme: dark)");
+      const meta = document.querySelector('meta[name="theme-color"]');
+      const key = "patchpile-theme";
+      let override = null;
+      try {
+        const saved = sessionStorage.getItem(key);
+        if (saved === "light" || saved === "dark") override = saved;
+      } catch { /* Storage may be disabled. */ }
+
+      function applyTheme() {
+        const theme = override || (system.matches ? "dark" : "light");
+        document.documentElement.dataset.theme = theme;
+        meta.content = theme === "dark" ? "#08111f" : "#f6f8fc";
+        document.getElementById("theme-toggle")?.setAttribute("aria-pressed", String(theme === "dark"));
+      }
+
+      applyTheme();
+      system.addEventListener("change", applyTheme);
+      document.addEventListener("DOMContentLoaded", () => {
+        applyTheme();
+        document.getElementById("theme-toggle").addEventListener("click", () => {
+          override = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+          applyTheme();
+          try {
+            sessionStorage.setItem(key, override);
+          } catch { /* Keep the override in memory. */ }
+        });
+      });
     })();
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

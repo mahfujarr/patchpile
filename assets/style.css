@@ -13,19 +13,19 @@
   --color-accent-purple: #420177;
   --color-accent-red: rgb(148, 8, 8);
 
-  --bg-light: #f7f7f7;
+  --bg-light: #f6f8fc;
   --bg-white: #ffffff;
   --bg-light-blue: #e5ecfb;
-  --bg-card: rgb(252, 252, 252);
+  --bg-card: #ffffff;
 
-  --text-dark-primary: #002057;
+  --text-dark-primary: #172554;
   --text-dark: #000000;
-  --text-dark-secondary: #020133;
+  --text-dark-secondary: #475569;
   --text-gray: rgb(27, 27, 27);
   --text-light: #dbe7f6;
 
-  --scrollbar-track: rgb(235, 202, 245);
-  --scrollbar-thumb: #420177;
+  --scrollbar-track: var(--bg-light-blue);
+  --scrollbar-thumb: #8294d6;
 
   --shadow-color: rgba(0, 0, 0, 0.12);
   --orange: #f68c09;
@@ -57,7 +57,7 @@
   --line-soft: #e6ebf5;
   --text: var(--text-dark-primary);
   --text-dim: var(--text-dark-secondary);
-  --text-faint: #6b7694;
+  --text-faint: #586782;
   --accent: var(--color-primary);
   --accent-dim: #2b3dda1f;
   --accent-text-on: #ffffff;
@@ -66,10 +66,12 @@
 }
 
 [data-theme="dark"] {
+  --scrollbar-track: var(--dark-scrollbar-track);
+  --scrollbar-thumb: var(--dark-scrollbar-thumb);
   --bg: var(--dark-bg-primary);
   --bg-raised: var(--dark-bg-secondary);
   --bg-card-s: var(--dark-bg-card);
-  --line: #1e2a42;
+  --line: #263550;
   --line-soft: #16213a;
   --text: var(--dark-text-primary);
   --text-dim: var(--dark-text-secondary);
@@ -141,14 +143,6 @@ a {
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 6px;
-}
-
-[data-theme="dark"] ::-webkit-scrollbar-track {
-  background: var(--dark-scrollbar-track);
-}
-
-[data-theme="dark"] ::-webkit-scrollbar-thumb {
-  background: var(--dark-scrollbar-thumb);
 }
 
 .wrap {

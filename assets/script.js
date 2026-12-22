@@ -78,25 +78,6 @@ const obtainXLinks = new Map();
   document.addEventListener("buildchange", refreshLinks);
 })();
 
-// --- Theme Handling Control ---
-(function () {
-  const root = document.documentElement;
-  const toggle = document.getElementById("theme-toggle");
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-
-  function applyMetaColor(theme) {
-    metaTheme.setAttribute("content", theme === "dark" ? "#08111f" : "#f7f7f7");
-  }
-  applyMetaColor(root.getAttribute("data-theme"));
-
-  toggle.addEventListener("click", () => {
-    const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    root.setAttribute("data-theme", next);
-    localStorage.setItem("patchpile-theme", next);
-    applyMetaColor(next);
-  });
-})();
-
 // --- Shared Toast Utility ---
 let toastTimer = null;
 function showToast(message, duration = 4500) {
