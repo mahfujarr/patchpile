@@ -167,13 +167,10 @@ function showToast(message, duration = 4500) {
   function formatBuiltAt(iso) {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return "recent";
-    const datePart = d
-      .toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-      .replace(",", "");
+    const datePart = d.toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+    });
     const timePart = d.toLocaleTimeString("en-US", {
       hour: "2-digit",
       minute: "2-digit",
@@ -916,57 +913,38 @@ function showToast(message, duration = 4500) {
 
   // --- Independent Global Actions Timeline Execution & Next Check Timer ---
   const CI_INTERVAL_MS = 15 * 60 * 1000;
-  let nextCheckTimerInterval = null;
   let isFetchingCiRun = false;
   let lastKnownCiRun = null;
 
-  function startNextCheckCountdown(lastRunIso) {
+  function showLastCheck(iso) {
+    const timestamp = Date.parse(iso);
+    if (!Number.isFinite(timestamp)) return false;
+    if (lastKnownCiRun !== null && timestamp < lastKnownCiRun) return true;
+    lastKnownCiRun = timestamp;
+    const el = document.getElementById("last-sync-date");
+    if (el) el.textContent = formatBuiltAt(iso).trim();
+    return true;
+  }
+
+  function startNextCheckCountdown() {
     const timerEl = document.getElementById("next-check-timer");
     if (!timerEl) return;
 
-    if (nextCheckTimerInterval) {
-      clearInterval(nextCheckTimerInterval);
-      nextCheckTimerInterval = null;
-    }
-
-    if (lastRunIso) {
-      lastKnownCiRun = lastRunIso;
-    }
-
-    const lastRunMs = lastKnownCiRun ? new Date(lastKnownCiRun).getTime() : NaN;
-
-    function getNextCheckTarget() {
-      const now = Date.now();
-      if (!isNaN(lastRunMs) && lastRunMs > 0) {
-        const elapsed = now - lastRunMs;
-        if (elapsed < 0) return lastRunMs + CI_INTERVAL_MS;
-        const cycles = Math.floor(elapsed / CI_INTERVAL_MS) + 1;
-        return lastRunMs + cycles * CI_INTERVAL_MS;
-      }
-      const d = new Date(now);
-      const nextMinute = (Math.floor(d.getMinutes() / 15) + 1) * 15;
-      d.setMinutes(nextMinute, 0, 0);
-      return d.getTime();
-    }
-
-    let targetMs = getNextCheckTarget();
-
+    let slot = Math.floor(Date.now() / CI_INTERVAL_MS);
     function updateTimer() {
-      const remainingMs = targetMs - Date.now();
-      if (remainingMs <= 0) {
-        timerEl.textContent = "checking…";
-        targetMs = Date.now() + 15000;
-        fetchLatestCiRun();
-        return;
+      const now = Date.now();
+      const currentSlot = Math.floor(now / CI_INTERVAL_MS);
+      if (currentSlot > slot) {
+        slot = currentSlot;
+        // Allow the external dispatch time to appear in the Actions feed.
+        setTimeout(fetchLatestCiRun, 45000);
       }
-      const totalSec = Math.floor(remainingMs / 1000);
-      const m = Math.floor(totalSec / 60);
-      const s = totalSec % 60;
-      timerEl.textContent = `${m}m ${s < 10 ? "0" : ""}${s}s`;
+      const seconds = Math.ceil(((slot + 1) * CI_INTERVAL_MS - now) / 1000);
+      timerEl.textContent = `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
     }
 
     updateTimer();
-    nextCheckTimerInterval = setInterval(updateTimer, 1000);
+    setInterval(updateTimer, 1000);
   }
 
   async function fetchLatestCiRun() {
@@ -976,34 +954,21 @@ function showToast(message, duration = 4500) {
 
     try {
       const res = await fetch(
-        "https://api.github.com/repos/mahfujarr/patchpile/actions/workflows/ci.yml/runs?per_page=1",
+        "https://api.github.com/repos/mahfujarr/patchpile/actions/workflows/ci.yml/runs?per_page=5",
         { cache: "no-store" },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      const latestRun = data?.workflow_runs?.[0];
-      const runDate =
-        latestRun?.run_started_at ||
-        latestRun?.created_at ||
-        latestRun?.updated_at;
-      if (!runDate) throw new Error("No CI runs found");
-      if (el) el.textContent = formatBuiltAt(runDate);
-      startNextCheckCountdown(runDate);
-    } catch (_) {
+      const latestRun = data?.workflow_runs?.find((run) => run.run_started_at);
+      if (!showLastCheck(latestRun?.run_started_at)) throw new Error("No started CI runs found");
+    } catch {
       try {
         const manifest = await getLocalManifest();
-        const lastSync = manifest?.actions?.last_sync;
-        if (lastSync) {
-          if (el) el.textContent = formatBuiltAt(lastSync);
-          startNextCheckCountdown(lastSync);
-          return;
-        }
-      } catch (e) {}
-
-      if (el && (el.textContent === "checking…" || !el.textContent)) {
-        el.textContent = "see GitHub";
+        if (showLastCheck(manifest?.actions?.last_sync)) return;
+      } catch {
+        // Keep the last known check time if the manifest is unavailable.
       }
-      startNextCheckCountdown(null);
+      if (el && lastKnownCiRun === null) el.textContent = "see GitHub";
     } finally {
       isFetchingCiRun = false;
     }

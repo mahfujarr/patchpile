@@ -133,7 +133,7 @@ def main() -> None:
         token,
     )
     workflow: Any = fetch_json(
-        f"https://api.github.com/repos/{args.repo}/actions/workflows/ci.yml/runs?per_page=1",
+        f"https://api.github.com/repos/{args.repo}/actions/workflows/ci.yml/runs?per_page=5",
         token,
     )
     ytindir: Any = fetch_json(
@@ -144,8 +144,16 @@ def main() -> None:
     workflow_dict = cast(dict[str, Any], workflow) if isinstance(workflow, dict) else {}
     workflow_runs_raw = workflow_dict.get("workflow_runs", [])
     workflow_runs = cast(list[Any], workflow_runs_raw) if isinstance(workflow_runs_raw, list) else []
-    first_run = cast(dict[str, Any], workflow_runs[0]) if workflow_runs and isinstance(workflow_runs[0], dict) else None
-    last_sync: str | None = cast(str | None, first_run.get("updated_at")) if first_run else None
+    last_sync = next(
+        (
+            timestamp
+            for run in workflow_runs
+            if isinstance(run, dict)
+            and isinstance(timestamp := cast(dict[str, Any], run).get("run_started_at"), str)
+            and timestamp
+        ),
+        None,
+    )
     manifest: dict[str, Any] = {
         "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "repos": {args.repo: enrich_releases(releases, token)},
