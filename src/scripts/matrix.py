@@ -106,8 +106,12 @@ def _fetch_our_releases(repo: str, net: NetworkManager) -> tuple[dict[str, str],
                 our_releases_by_brand[brand] = pub_date
             brand_built = built_versions_by_brand.setdefault(brand, {})
             if brand not in published_patches:
-                patch_assets = re.findall(r"^>.*?Patches:\s*`([^`]+)`", rel.get("body") or "", re.MULTILINE)
-                published_patches[brand] = ", ".join(dict.fromkeys(patch_assets))
+                patch_versions = re.findall(
+                    r"^>.*?Patches:[ \t]*`[^`\r\n]*?[-_]v?(\d[^/`\r\n]*)\.mpp`",
+                    rel.get("body") or "",
+                    re.MULTILINE,
+                )
+                published_patches[brand] = ", ".join(dict.fromkeys(patch_versions))
             for key, version in re.findall(r"<!-- patchpile:([a-f0-9]{16}):([^\s]+) -->", rel.get("body") or ""):
                 published.setdefault(brand, {}).setdefault(key, version)
             for asset in rel.get("assets", []):
@@ -279,57 +283,48 @@ def check_builds_needed(force_all: bool = False) -> None:
             except ResourceNotFoundError:
                 epr(f"No upstream release found for '{patches_source}', skipping brand '{brand}'")
                 for app in entries_by_brand[brand]:
-                    report(app, "Skipped / No upstream patch release")
+                    report(app, "No patch release")
                 continue
             except Exception as exc:
                 epr(f"Failed to fetch upstream release for '{patches_source}': {exc}")
                 brands_to_build.append(brand)
                 for app in entries_by_brand[brand]:
-                    report(app, "Patch source queued after patch lookup failed")
+                    report(app, "Patch check failed")
                 continue
 
-            if patches_updated:
-                changelog_lower = changelog_text.lower()
-                has_apps = False
-                for app in entries_by_brand.get(brand, []):
-                    if not changelog_text or not app.changelog_keywords or any(kw in changelog_lower for kw in app.changelog_keywords):
-                        has_apps = True
-                        break
-                if has_apps:
-                    brands_to_build.append(brand)
-                    for app in entries_by_brand[brand]:
-                        report(app, "Patch source queued for patch update")
-                    continue
-
-            # Check if any app with track_apk has a newer version on source
+            changelog_lower = changelog_text.lower()
             brand_built = built_versions_by_brand.get(brand, {})
-            apk_update_found = False
-            for app in entries_by_brand.get(brand, []):
-                if apk_update_found:
-                    report(app, "APK check skipped because another app triggered this source")
-                    continue
+            should_build = False
+            for app in entries_by_brand[brand]:
+                patch_update = patches_updated and (
+                    not app.changelog_keywords
+                    or not changelog_text
+                    or any(kw in changelog_lower for kw in app.changelog_keywords)
+                )
+                should_build |= patch_update
                 if not app.track_apk or not app.dl_urls or app.version == "auto":
-                    report(app, "No qualifying patch update / APK check skipped")
+                    report(app, "Patch update" if patch_update else "No patch update")
                     continue
                 base_name = f"{app.app_name.lower().replace(' ', '-')}-{brand}"
                 built_ver = brand_built.get(base_name)
                 source_ver, source = _fetch_latest_source_version(app, net, scrapers)
                 if not source_ver:
-                    report(app, "No version returned by configured APK sources")
+                    result = "Patch update · APK unavailable" if patch_update else "APK version unavailable"
                 elif is_newer_version(source_ver, built_ver):
-                    report(app, "APK update triggered this patch source", source_ver, source)
-                    apk_update_found = True
+                    result = "APK + Patch updates" if patch_update else "APK update"
+                    should_build = True
                 else:
-                    report(app, "No APK update", source_ver, source)
+                    result = "Patch update" if patch_update else "No APK or patch update"
+                report(app, result, source_ver, source)
 
-            if apk_update_found:
+            if should_build:
                 brands_to_build.append(brand)
 
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         lines = [
             "## Version checks",
             "",
-            "| Patch source | App | Published APK | Found APK | APK source | Published patch assets | Upstream patch versions | Version check result |",
+            "| Patch source | App | Published APK | Found APK | APK source | Published patch versions | Upstream patch versions | Version check result |",
             "| --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         for row in rows:
