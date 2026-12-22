@@ -184,7 +184,7 @@ def get_matrix(source: str) -> None:
     scrapers: dict[str, Any] = {}
 
     if filter_changelog:
-        with NetworkManager() as net:
+        with NetworkManager(use_solver=False) as net:
             repo = os.getenv("GITHUB_REPOSITORY")
             if repo and patches_source:
                 our_releases_by_brand, built_versions_by_brand, published, _ = _fetch_our_releases(repo, net)
@@ -254,7 +254,7 @@ def check_builds_needed(force_all: bool = False) -> None:
     if not repo:
         abort("GITHUB_REPOSITORY environment variable is not set")
 
-    with NetworkManager() as net:
+    with NetworkManager(use_solver=False) as net:
         our_releases_by_brand, built_versions_by_brand, published, published_patches = _fetch_our_releases(repo, net)
         scrapers: dict[str, Any] = {}
         brands_to_build: list[str] = []

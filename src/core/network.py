@@ -76,7 +76,8 @@ def _handle_status(resp: Response, url: str, attempt: int) -> bool:
     return False
 
 class NetworkManager:
-    def __init__(self, download_parts: int = 4) -> None:
+    def __init__(self, download_parts: int = 4, *, use_solver: bool = True) -> None:
+        self._use_solver = use_solver
         self.download_parts = download_parts
         self.session = requests.Session(impersonate="chrome150")
         token = os.getenv("GITHUB_TOKEN")
@@ -98,27 +99,68 @@ class NetworkManager:
         self._reset_session()
         try:
             resp = requests.get(f"{_SOLVER_URL}/cookies", params={"url": url}, timeout=60)
+            if resp.status_code == 500:
+                # Only log known categories. The response may contain sensitive data.
+                category = "Unknown solver error"
+                try:
+                    payload = cast(dict[str, object], resp.json())
+                except ValueError:
+                    category = "Invalid JSON response"
+                else:
+                    detail = payload.get("detail") if isinstance(payload, dict) else None
+                    if detail == "Failed to bypass Cloudflare protection":
+                        category = "Challenge unresolved"
+                    elif detail == "Internal server error":
+                        category = "Internal server error"
+                epr(f"Challenge solver returned HTTP 500 ({category}) for {urlparse(url).hostname}")
+                return False
             if resp.status_code != 200:
+                epr(f"Challenge solver returned HTTP {resp.status_code} for {url}")
                 return False
 
             resp_any: Any = resp
             data = cast(dict[str, Any], resp_any.json())
             cookies = data.get("cookies", {})
             user_agent = data.get("user_agent")
+            usable_cookies: dict[str, str] = {}
             if isinstance(cookies, dict):
                 for k, v in cast(dict[str, str], cookies).items():
-                    self.session.cookies.set(k, v)
+                    if k and isinstance(v, str) and v:
+                        usable_cookies[k] = v
             elif isinstance(cookies, list):
-                for c in cast(list[dict[str, str]], cookies):
-                    if "name" in c and "value" in c:
-                        self.session.cookies.set(c["name"], c["value"])
+                for item in cast(list[object], cookies):
+                    if not isinstance(item, dict):
+                        continue
+                    cookie = cast(dict[str, object], item)
+                    name, value = cookie.get("name"), cookie.get("value")
+                    if isinstance(name, str) and name and isinstance(value, str) and value:
+                        usable_cookies[name] = value
+
+            if not usable_cookies:
+                epr(f"Challenge solver returned no usable cookies for {url}")
+                return False
+
+            for name, value in usable_cookies.items():
+                self.session.cookies.set(name, value)
 
             if user_agent:
                 self.session.headers["User-Agent"] = user_agent
             return True
-        except (req_exc.RequestException, Exception) as exc:
+        except Exception as exc:
             epr(f"Challenge solver error for {url}: {exc}")
             return False
+
+    def _retry_challenge(self, url: str, attempt: int) -> None:
+        if not self._use_solver:
+            raise NetworkError(f"JS challenge detected for {url}")
+        if attempt == _MAX_ATTEMPTS:
+            epr(f"JS challenge persists for {url} after {attempt} attempts")
+            return
+
+        epr(f"JS challenge detected for {url} ({attempt}/{_MAX_ATTEMPTS})")
+        if self._solve_challenge(url):
+            wpr(f"Challenge solver returned cookies for {url}. Retrying request.")
+        _retry_sleep(attempt)
 
     def get(self, url: str, headers: dict[str, str] | None = None) -> str:
         netloc = urlparse(url).netloc
@@ -130,9 +172,7 @@ class NetworkManager:
                     resp = self.session.get(url, timeout=(5, 10), allow_redirects=True, headers=headers, verify=True)
 
                 if _is_challenge(resp):
-                    epr(f"JS challenge detected for {url}, attempting solver bypass ({attempt}/{_MAX_ATTEMPTS})")
-                    self._solve_challenge(url)
-                    _retry_sleep(attempt)
+                    self._retry_challenge(url, attempt)
                     continue
 
                 if _handle_status(resp, url, attempt):
@@ -222,9 +262,7 @@ class NetworkManager:
                         continue
 
                     if _is_challenge(resp):
-                        epr(f"JS challenge detected for {url}, attempting solver bypass ({attempt}/{_MAX_ATTEMPTS})")
-                        self._solve_challenge(url)
-                        _retry_sleep(attempt)
+                        self._retry_challenge(url, attempt)
                         continue
 
                     if _handle_status(resp, url, attempt):
