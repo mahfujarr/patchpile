@@ -1387,93 +1387,55 @@ if (!document.getElementById("spinner-style")) {
     }
   }
 
-  const SUPABASE_URL = "https://anikploodichlpgfymiq.supabase.co";
-  const SUPABASE_KEY = "sb_publishable_r6Q5fgqVFu9TkH21jtmGjw_9MRXOYz8";
+  let pushSessionRequest;
 
-  async function syncSubscriptionToSupabase(sub) {
-    if (!sub || !sub.endpoint) return;
-    const subJson = typeof sub.toJSON === "function" ? sub.toJSON() : sub;
-    const payload = {
-      endpoint: subJson.endpoint,
-      p256dh: subJson.keys?.p256dh || "",
-      auth: subJson.keys?.auth || "",
-      user_agent: (navigator.userAgent || "").slice(0, 200),
-      updated_at: new Date().toISOString(),
-    };
-
-    // 1. Try Supabase Client if available
+  async function getPushAccount() {
     const client = window.supabaseClient;
-    if (client) {
-      try {
-        const { error } = await client
-          .from("push_subscriptions")
-          .upsert(payload, { onConflict: "endpoint" });
-        if (!error) {
-          console.log("[Push] Subscription synced to Supabase successfully.");
-          return;
-        }
-        console.warn("[Push] Supabase SDK upsert error:", error.message);
-      } catch (err) {
-        console.warn("[Push] Supabase SDK exception:", err);
-      }
-    }
+    if (!client) throw new Error("Subscription service unavailable.");
 
-    // 2. Direct REST API upsert fallback (always works independently)
+    pushSessionRequest ??= (async () => {
+      const { data, error } = await client.auth.getSession();
+      if (error) throw error;
+      if (data.session) return data.session.user.id;
+
+      const result = await client.auth.signInAnonymously();
+      if (result.error) throw result.error;
+      if (!result.data.session) throw new Error("Could not start a browser session.");
+      return result.data.session.user.id;
+    })();
     try {
-      const res = await fetch(
-        `${SUPABASE_URL}/rest/v1/push_subscriptions?on_conflict=endpoint`,
-        {
-          method: "POST",
-          headers: {
-            apikey: SUPABASE_KEY,
-            Authorization: `Bearer ${SUPABASE_KEY}`,
-            "Content-Type": "application/json",
-            Prefer: "resolution=merge-duplicates",
-          },
-          body: JSON.stringify(payload),
-        },
-      );
-      if (res.ok) {
-        console.log(
-          "[Push] Subscription synced via direct REST API successfully.",
-        );
-      } else {
-        const errBody = await res.text();
-        console.error(
-          "[Push] Direct Supabase REST sync failed:",
-          res.status,
-          errBody,
-        );
-      }
-    } catch (netErr) {
-      console.error("[Push] Network error syncing to Supabase:", netErr);
+      return { client, ownerId: await pushSessionRequest };
+    } finally {
+      pushSessionRequest = undefined;
     }
   }
 
+  async function syncSubscriptionToSupabase(sub) {
+    const { client, ownerId } = await getPushAccount();
+    const data = sub.toJSON();
+    const { error } = await client.from("push_subscriptions").upsert({
+      endpoint: data.endpoint,
+      p256dh: data.keys?.p256dh || "",
+      auth: data.keys?.auth || "",
+      user_agent: navigator.userAgent.slice(0, 200),
+      updated_at: new Date().toISOString(),
+      owner_id: ownerId,
+    }, { onConflict: "endpoint" });
+    if (error) throw error;
+  }
+
   async function deleteSubscriptionFromSupabase(endpoint) {
-    if (!endpoint) return;
     const client = window.supabaseClient;
-    if (client) {
-      try {
-        await client
-          .from("push_subscriptions")
-          .delete()
-          .eq("endpoint", endpoint);
-        return;
-      } catch (_) {}
-    }
-    try {
-      await fetch(
-        `${SUPABASE_URL}/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(endpoint)}`,
-        {
-          method: "DELETE",
-          headers: {
-            apikey: SUPABASE_KEY,
-            Authorization: `Bearer ${SUPABASE_KEY}`,
-          },
-        },
-      );
-    } catch (_) {}
+    if (!client) return;
+    const { data, error } = await client.auth.getSession();
+    if (error) throw error;
+    if (!data.session) return;
+    const { error: deleteError } = await client
+      .from("push_subscriptions")
+      .delete()
+      .eq("endpoint", endpoint)
+      .eq("owner_id", data.session.user.id);
+    if (deleteError) throw deleteError;
   }
 
   // Initial passive status check - NEVER request permission on load
@@ -1491,7 +1453,11 @@ if (!document.getElementById("spinner-style")) {
         if (sub) {
           updateUiState("active");
           // Re-sync existing subscription to Supabase so it's guaranteed to be registered!
-          await syncSubscriptionToSupabase(sub);
+          try {
+            await syncSubscriptionToSupabase(sub);
+          } catch (error) {
+            console.warn("[Push] Could not sync the existing subscription.", error.message);
+          }
         } else {
           updateUiState("inactive");
         }
@@ -1547,7 +1513,11 @@ if (!document.getElementById("spinner-style")) {
         localStorage.setItem("patchpile-notif-enabled", "false");
         updateUiState("inactive");
         showToast("🔕 Release notifications turned off.");
-        await deleteSubscriptionFromSupabase(endpoint);
+        try {
+          await deleteSubscriptionFromSupabase(endpoint);
+        } catch (error) {
+          console.warn("[Push] Could not remove the server subscription.", error.message);
+        }
       } catch (e) {
         console.error("Error unsubscribing:", e);
         showToast("Could not unsubscribe: " + e.message);
@@ -1591,6 +1561,13 @@ if (!document.getElementById("spinner-style")) {
         applicationServerKey: appServerKey,
       });
 
+      try {
+        await syncSubscriptionToSupabase(newSub);
+      } catch (error) {
+        await newSub.unsubscribe().catch(() => {});
+        throw error;
+      }
+
       localStorage.setItem("patchpile-notif-enabled", "true");
       updateUiState("active");
       showToast(
@@ -1607,8 +1584,6 @@ if (!document.getElementById("spinner-style")) {
         });
       } catch (e) {}
 
-      // Sync subscription to Supabase
-      await syncSubscriptionToSupabase(newSub);
     } catch (err) {
       console.error("Failed to enable push notifications:", err);
       const errStr = String(err?.message || err);
