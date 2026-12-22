@@ -1976,6 +1976,119 @@ h1 .accent {
   box-shadow: 0 1px 2px var(--shadow-color);
 }
 
+.qr-trigger,
+.qr-close {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+@media (min-width: 601px) {
+  .qr-trigger {
+    display: inline-flex;
+    flex: 0 0 38px;
+    height: 38px;
+    margin: 2px 0 0 -12px;
+  }
+  .wn-app-item .qr-trigger {
+    margin: 0 0 0 -6px;
+    flex-basis: 34px;
+    height: 34px;
+  }
+  .app > .dl-btn:has(+ .qr-trigger) {
+    width: 164px;
+  }
+}
+
+.error + .qr-trigger,
+.app[data-build-state="stable"] > .experimental-dl-btn + .qr-trigger,
+.app[data-build-state="experimental"] > .dl-btn:not(.experimental-dl-btn) + .qr-trigger {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .app > .dl-btn:has(+ .qr-trigger):not(.error) {
+    flex: 1 1 calc(100% - 60px);
+    width: auto;
+    min-height: 44px;
+  }
+  .qr-trigger {
+    display: inline-flex;
+    flex: 0 0 44px;
+    height: 44px;
+    margin-top: 4px;
+  }
+  .wn-app-item:has(.qr-trigger) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 10px;
+  }
+  .wn-app-item .wn-app-left { grid-column: 1 / -1; }
+  .wn-app-item .qr-trigger { margin: 0; }
+}
+
+.qr-trigger:hover, .qr-close:hover {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+}
+
+#qr-dialog {
+  margin: auto;
+  width: min(390px, 94vw);
+  padding: 32px 26px 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--bg-raised);
+  color: var(--text);
+  text-align: center;
+  box-shadow: 0 20px 70px #0004;
+}
+
+#qr-dialog::backdrop {
+  background: rgb(5 12 30 / 62%);
+  backdrop-filter: blur(4px);
+}
+
+.qr-close {
+  position: absolute;
+  display: flex;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  font-size: 22px;
+}
+
+#qr-title { padding: 0 20px; font-size: 21px; }
+#qr-help { margin: 10px auto 18px; font-size: 14px; }
+#qr-image {
+  width: min(264px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  image-rendering: pixelated;
+}
+#qr-file {
+  margin: 12px 0 18px;
+  font: 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+#qr-link { width: 100%; padding: 8px; margin-bottom: 10px; }
+#qr-copy {
+  background: var(--accent);
+  color: var(--accent-text-on);
+  border: none;
+  border-radius: 8px;
+  font: 600 14px var(--sans);
+  width: 100%;
+  padding: 12px;
+  cursor: pointer;
+}
+
 .dl-btn:hover {
   background: var(--color-primary-dark);
   transform: translateY(-1px);
@@ -2141,6 +2254,46 @@ h1 .accent {
   }
 }
 
+.download-options {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: 0 6px 24px #0002;
+}
+
+.download-options :is(button, a) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.download-options :is(button, a):hover {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+#obtainx-row .extra-text a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#obtainx-row .extra-text a:hover { color: var(--accent); }
+
 /* ---------- how-to (ytdlnis card style) ---------- */
 details.howto-row {
   display: block;
@@ -2153,7 +2306,7 @@ details.howto-row {
 }
 
 details.howto-row > summary {
-  cursor: default;
+  cursor: pointer;
   list-style: none;
   padding: 13px 16px;
   display: flex;
@@ -2190,9 +2343,10 @@ details.howto-row[open] .extra-link svg {
 }
 
 details.howto-row .steps {
+  list-style: none;
   padding: 16px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   animation: guide-enter 0.28s ease both;
 }
@@ -2210,36 +2364,142 @@ details.howto-row .steps {
 }
 
 details.howto-row .step {
+  min-width: 0;
   background: var(--bg-card-s);
   border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  padding: 14px 16px;
-  transition: border-color 0.2s;
+  border-radius: 12px;
+  overflow: hidden;
 }
 
-details.howto-row .step:hover {
-  border-color: var(--line);
+.howto-row .step h3 {
+  margin: 14px 14px 6px;
+  font-size: 15px;
+  color: var(--text);
 }
 
-details.howto-row .step .n {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 700;
+.howto-row .step h3 span {
+  font: 700 12px var(--mono);
   color: var(--accent);
-  margin-bottom: 8px;
+  margin-right: 4px;
 }
 
-details.howto-row .step p {
+.howto-row .step p {
+  padding: 0 14px 16px;
   font-size: 13px;
+  line-height: 1.55;
   color: var(--text-dim);
-  line-height: 1.5;
-  margin: 0;
 }
 
-details.howto-row .step a {
-  color: var(--accent);
-  border-bottom: 1px solid currentColor;
+/* Illustrative Android screens. Keep the system UI readable in both themes. */
+.install-screen {
+  display: flex;
+  justify-content: center;
+  height: 168px;
+  padding: 16px 8px 0;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--accent-dim), var(--bg));
+  border-bottom: 1px solid var(--line-soft);
+  user-select: none;
 }
+
+.install-phone {
+  position: relative;
+  width: 210px;
+  height: 200px;
+  padding: 30px 10px 0;
+  background: #f7f9ff;
+  color: #192942;
+  border: 5px solid #213450;
+  border-radius: 24px;
+  font: 500 11px/1.4 var(--sans);
+  box-shadow: 0 6px 16px #13265026;
+}
+
+.install-phone::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  background: #213450;
+  border-radius: 50%;
+}
+
+.install-phone strong { display: block; font-size: 14px; }
+.install-phone small { display: block; margin-top: 4px; color: #50607b; font-size: 10px; }
+.install-file, .install-source {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 11px;
+  padding: 10px 7px;
+  border-radius: 10px;
+  background: #e1ebff;
+}
+
+.install-switch {
+  position: relative;
+  margin-left: auto;
+  flex: 0 0 34px;
+  height: 20px;
+  border-radius: 20px;
+  background: #2756c9;
+}
+
+.install-switch::before {
+  content: "";
+  position: absolute;
+  inset: 3px 3px 3px auto;
+  width: 14px;
+  background: white;
+  border-radius: 50%;
+}
+
+.install-prompt {
+  background: white;
+  border-radius: 16px;
+  padding: 12px;
+  box-shadow: 0 3px 14px #18335026;
+}
+
+.install-prompt strong { margin-bottom: 4px; }
+.install-prompt div { margin-top: 12px; text-align: right; color: #254aae; }
+.install-prompt b { position: relative; margin-left: 16px; }
+.install-tap {
+  position: absolute;
+  bottom: -7px;
+  right: 3px;
+  width: 14px;
+  height: 14px;
+  background: #ff8a22;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px #ff8a2245, 0 0 0 6px #b04a0099;
+}
+
+.install-file .install-tap { bottom: 14px; right: 12px; }
+.install-prompt .install-tap { bottom: -15px; right: -8px; }
+
+.install-scan {
+  margin-top: -9px;
+  padding: 9px;
+  text-align: center;
+}
+.install-scan strong { font-size: 13px; }
+.scan-choice {
+  display: block;
+  position: relative;
+  margin: 7px 0;
+  padding: 5px;
+  border-radius: 16px;
+  background: #2756c9;
+  color: white;
+  font-weight: 600;
+}
+.scan-choice .install-tap { bottom: 1px; right: 10px; }
+.scan-skip { color: #254aae; }
 
 @media (max-width: 700px) {
   details.howto-row .steps {

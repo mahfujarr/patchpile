@@ -1,3 +1,83 @@
+// Index both build channels so release downloads always import their own variant.
+const obtainXLinks = new Map();
+(function () {
+  const patchpile = "mahfujarr/patchpile";
+  function app(id, name, brand, asset = brand, repo = patchpile, options = {}) {
+    return {
+      id, name,
+      url: `https://github.com/${repo}`,
+      author: repo.split("/")[0],
+      preferredApkIndex: 0,
+      overrideSource: repo === "bikram-agarwal/ObtainX" ? null : "GitHub",
+      additionalSettings: JSON.stringify({
+        includePrereleases: true,
+        fallbackToOlderReleases: true,
+        sortMethodChoice: "date",
+        enableVirusTotalScan: true,
+        versionStringSource: repo === patchpile ? "releaseTitle" : "default",
+        releaseTitleAsVersion: repo === patchpile,
+        versionDetection: repo === patchpile ? "pseudo" : "auto",
+        versionExtractionRegEx: repo === patchpile
+          ? String.raw`([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)` : "",
+        matchGroupToUse: repo === patchpile ? "$1" : "",
+        filterReleaseTitlesByRegEx: brand ? `.*${brand}.*` : "",
+        apkFilterRegEx: brand ? `.*${asset}.*` : asset,
+        autoApkFilterByArch: true,
+        ...options,
+      }),
+    };
+  }
+
+  const packages = {
+    "youtube-stable": ["app.morphe.android.youtube", "YouTube"],
+    "yt-music-stable": ["app.morphe.android.apps.youtube.music", "YT Music"],
+    gphotos: ["app.morphe.android.apps.photos", "Photos"],
+    "instagram-hush-instagram": ["com.instagram.android", "Instagram"],
+    "facebook-hush-facebook": ["com.facebook.katana", "Facebook"],
+    "messenger-hush-messenger": ["com.facebook.orca", "Messenger"],
+  };
+  const microG = app("app.revanced.android.gms", "MicroG RE", "",
+      String.raw`^microg-\d+\.\d+\.\d+(?:-dev\.\d+)?-icon-arm64-v8a\.apk$`,
+      "MorpheApp/MicroG-RE", {
+        useLatestAssetDateAsReleaseDate: true,
+        appName: "MicroG-RE",
+        appAuthor: "MorpheApp",
+      });
+  const obtainX = app("dev.bikram.obtainx", "ObtainX", "", "fdroid", "bikram-agarwal/ObtainX",
+      { includePrereleases: false, invertAPKFilter: true });
+  const singleLink = entry => "obtainium://app/" + encodeURIComponent(JSON.stringify(entry));
+  document.getElementById("obtainx-microg").href = singleLink(microG);
+  document.getElementById("obtainx-self").href = singleLink(obtainX);
+  const bulk = document.getElementById("obtainx-import");
+  // The export tracks Morphe Dev. Keep stable releases isolated from Dev.
+  const sourceOptions = {
+    morphe: { includePrereleases: false, filterReleaseTitlesByRegEx: ".*-morphe$" },
+    "hush-instagram": { includePrereleases: false, detectionDateAsReleaseDate: true },
+  };
+  const cards = [...document.querySelectorAll(".app")].filter(card => packages[card.dataset.assetMatch]);
+  const imports = cards.map(card => {
+    const [id, name] = packages[card.dataset.assetMatch];
+    const variants = [card, ...card.querySelectorAll(".exp-item")];
+    const entries = variants.map(variant => {
+      const { patchSource, assetMatch } = variant.dataset;
+      const asset = assetMatch === "yt-music-experimental" ? "yt-music"
+        : patchSource.startsWith("hush-") ? patchSource : assetMatch;
+      const entry = app(id, name, patchSource, asset, patchpile, sourceOptions[patchSource]);
+      obtainXLinks.set(assetMatch, singleLink(entry));
+      return entry;
+    });
+    return () => card.dataset.buildState === "experimental" ? entries[1] : entries[0];
+  });
+
+  function refreshLinks() {
+    const apps = [...imports.map(getEntry => getEntry()), microG];
+    bulk.href = "obtainium://apps/" + encodeURIComponent(JSON.stringify(apps));
+    bulk.querySelector("span").textContent = "Import all " + apps.length + " in ObtainX";
+  }
+  refreshLinks();
+  document.addEventListener("buildchange", refreshLinks);
+})();
+
 // --- Theme Handling Control ---
 (function () {
   const root = document.documentElement;
@@ -69,6 +149,7 @@ function showToast(message, duration = 4500) {
         (menu) => menu.open,
       );
       app.dataset.buildState = selectedBuild;
+      app.dispatchEvent(new Event("buildchange", { bubbles: true }));
       if (selectedBuild === "experimental") {
         if (experimentalMenu) {
           experimentalMenu.open = true;
@@ -271,6 +352,91 @@ function showToast(message, duration = 4500) {
         return bTime - aTime;
       });
   }
+
+  const qrDialog = document.getElementById("qr-dialog");
+  const qrLink = document.getElementById("qr-link");
+  const qrCopy = document.getElementById("qr-copy");
+
+  function addDownloadOptions(link, name) {
+    if (!window.qrcode || !qrDialog.showModal || link.nextElementSibling?.classList.contains("qr-trigger")) return;
+    const button = document.getElementById("qr-trigger").content.firstElementChild.cloneNode(true);
+    const menu = document.getElementById("download-options").content.firstElementChild.cloneNode(true);
+    const filename = new URL(link.href).pathname.split("/").pop();
+    const entry = [...obtainXLinks].find(([match]) => filename.includes(match));
+    const importLink = menu.querySelector("a");
+    if (entry) importLink.href = entry[1];
+    else importLink.remove();
+
+    button.title = `Download options for ${name}`;
+    button.setAttribute("aria-label", button.title);
+    button.popoverTargetElement = menu;
+    const dismiss = () => menu.hidePopover();
+    menu.addEventListener("toggle", event => {
+      if (event.newState === "open") {
+        window.addEventListener("scroll", dismiss, true);
+        window.addEventListener("resize", dismiss);
+      } else {
+        window.removeEventListener("scroll", dismiss, true);
+        window.removeEventListener("resize", dismiss);
+      }
+    });
+    menu.addEventListener("beforetoggle", event => {
+      if (event.newState !== "open") return;
+      const rect = button.getBoundingClientRect();
+      menu.style.right = Math.max(8, innerWidth - rect.right) + "px";
+      const above = innerHeight - rect.bottom < 120 && rect.top > 120;
+      menu.style.top = above ? "auto" : rect.bottom + 6 + "px";
+      menu.style.bottom = above ? innerHeight - rect.top + 6 + "px" : "auto";
+    });
+    importLink.addEventListener("click", () => menu.hidePopover());
+    menu.querySelector("button").addEventListener("click", () => {
+      menu.hidePopover();
+      button.focus({ preventScroll: true });
+      const url = new URL(link.href);
+      if (url.protocol !== "https:" || !url.pathname.endsWith(".apk")) return;
+      document.getElementById("qr-title").textContent = name;
+      document.getElementById("qr-file").textContent = url.pathname.split("/").pop();
+      qrLink.value = url.href;
+      qrLink.hidden = true;
+      qrCopy.textContent = "Copy link";
+
+      const code = window.qrcode(0, "M");
+      code.addData(url.href);
+      code.make();
+      const canvas = document.getElementById("qr-image");
+      const count = code.getModuleCount();
+      // Include a four-module white border in both themes.
+      canvas.width = canvas.height = (count + 8) * 6;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#000";
+      for (let row = 0; row < count; row++) {
+        for (let col = 0; col < count; col++) {
+          if (code.isDark(row, col)) ctx.fillRect((col + 4) * 6, (row + 4) * 6, 6, 6);
+        }
+      }
+      qrDialog.showModal();
+    });
+    link.after(button, menu);
+  }
+
+  qrCopy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(qrLink.value);
+      qrCopy.textContent = "Link copied";
+    } catch {
+      qrLink.hidden = false;
+      qrLink.select();
+      qrCopy.textContent = "Press Ctrl+C or ⌘C to copy";
+    }
+  });
+  qrDialog.addEventListener("click", (event) => {
+    if (event.target !== qrDialog) return;
+    const box = qrDialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) qrDialog.close();
+  });
 
   function pickApkAsset(release, match) {
     if (!release) return null;
@@ -628,6 +794,7 @@ function showToast(message, duration = 4500) {
             <span>Download APK</span>
           `;
           item.append(dlBtn);
+          addDownloadOptions(dlBtn, app.name);
 
           appsListEl.append(item);
         });
@@ -1018,6 +1185,10 @@ function showToast(message, duration = 4500) {
             <span>Download</span>
           `;
           dlBtn.href = asset.browser_download_url;
+          if (card.classList.contains("app")) {
+            const label = (card.querySelector(".stable-name") || card.querySelector(".app-name")).firstChild.textContent.trim();
+            addDownloadOptions(dlBtn, label);
+          }
         }
 
         updateChangelog(card, data.upstream_release || null);
@@ -1040,6 +1211,8 @@ function showToast(message, duration = 4500) {
               <span>Download</span>
             `;
             targetDlBtn.href = asset.browser_download_url;
+            const label = appParent.querySelector(".experimental-name")?.firstChild.textContent.trim();
+            addDownloadOptions(targetDlBtn, `${label} · Experimental`);
           }
         }
 
@@ -1494,37 +1667,4 @@ if (!document.getElementById("spinner-style")) {
   if (notifToggle) {
     notifToggle.addEventListener("click", handleToggleClick);
   }
-})();
-
-// --- How-to Guide Toggle Control ---
-(function () {
-  const howtoRow = document.getElementById("howto-row");
-  if (!howtoRow) return;
-
-  const summary = howtoRow.querySelector(".howto-summary");
-  const toggleBtn = howtoRow.querySelector(".extra-link");
-
-  if (summary) {
-    summary.addEventListener("click", (event) => {
-      // Expand/collapse ONLY if the click originated from the button
-      if (!event.target.closest(".extra-link")) {
-        event.preventDefault();
-      }
-    });
-  }
-
-  if (toggleBtn) {
-    toggleBtn.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        howtoRow.open = !howtoRow.open;
-      }
-    });
-  }
-
-  howtoRow.addEventListener("toggle", () => {
-    if (toggleBtn) {
-      toggleBtn.setAttribute("aria-expanded", String(howtoRow.open));
-    }
-  });
 })();

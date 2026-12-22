@@ -472,6 +472,30 @@
 
     </section>
 
+    <div class="extra-row" id="obtainx-row">
+      <svg class="extra-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 0 1 15-6l3 3m0-6v6h-6M21 12a9 9 0 0 1-15 6l-3-3m0 6v-6h6" />
+      </svg>
+      <span class="extra-text">Track updates for the selected builds and <a id="obtainx-microg">MicroG RE</a> with
+        <a id="obtainx-self"><b>ObtainX</b></a>.
+      </span>
+      <a class="extra-link" id="obtainx-download" href="https://github.com/bikram-agarwal/ObtainX/releases/latest">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+          stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" />
+        </svg>
+        <span>Get ObtainX</span>
+      </a>
+      <a class="extra-link" id="obtainx-import">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+          stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 16v5h16v-5" />
+        </svg>
+        <span>Import all 7 in ObtainX</span>
+      </a>
+    </div>
+
     <div class="extra-row" id="ytindir-row" data-repo="RAMiK4/ytindir" data-asset-match=".apk">
       <svg class="extra-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
         stroke-linecap="round" stroke-linejoin="round">
@@ -496,8 +520,8 @@
           <circle cx="12" cy="12" r="10" />
           <path d="M12 16v-4M12 8h.01" />
         </svg>
-        <span class="extra-text">Need help setting up?</span>
-        <span class="extra-link" role="button" tabindex="0" aria-label="How to install" aria-expanded="false">
+        <span class="extra-text">Install on Android</span>
+        <span class="extra-link">
           <span>How to install</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
             stroke-linejoin="round">
@@ -505,22 +529,69 @@
           </svg>
         </span>
       </summary>
-      <div class="steps">
-        <div class="step">
-          <div class="n">01</div>
-          <p>Download the <code>.apk</code> above, then allow "install unknown apps" for your browser when prompted.</p>
-        </div>
-        <div class="step">
-          <div class="n">02</div>
-          <p>If you have an existing build from <b>another patched source</b>, uninstall it first due to signature
-            differences.</p>
-        </div>
-        <div class="step">
-          <div class="n">03</div>
-          <p>If Google Play Protect's App scan prompt appears, tap on "Scan app" or "More options &gt; Install without
-            scanning".</p>
-        </div>
-      </div>
+      <ol class="steps">
+        <li class="step">
+          <div class="install-screen" aria-hidden="true">
+            <div class="install-phone">
+              <strong>Downloads</strong>
+              <div class="install-file">
+                <svg width="22" height="26" viewBox="0 0 22 26" fill="none">
+                  <path d="M2 1h11l7 7v17H2z" fill="#c7d8ff"/>
+                  <path d="M13 1v7h7M11 10v9m-4-4 4 4 4-4" stroke="#284db3" stroke-width="1.6"/>
+                </svg>
+                <span>Messenger.apk<small>Download complete</small></span>
+                <span class="install-tap"></span>
+              </div>
+            </div>
+          </div>
+          <h3><span>01</span> Open the APK</h3>
+          <p>Tap <b>Download</b> for your chosen build. When it finishes, open the <b>.apk</b> file in Downloads.</p>
+        </li>
+        <li class="step">
+          <div class="install-screen" aria-hidden="true">
+            <div class="install-phone">
+              <strong>Install unknown apps</strong>
+              <small>Browser</small>
+              <div class="install-source">Allow from this source
+                <span class="install-switch"><span class="install-tap"></span></span>
+              </div>
+            </div>
+          </div>
+          <h3><span>02</span> Allow if prompted</h3>
+          <p>If Android asks, tap <b>Settings</b>. Turn on <b>Allow from this source</b> for your trusted browser
+            or file manager, then go back.</p>
+        </li>
+        <li class="step">
+          <div class="install-screen" aria-hidden="true">
+            <div class="install-phone">
+              <div class="install-prompt">
+                <strong>Messenger</strong>
+                Do you want to install this app?
+                <div>Cancel <b>Install<span class="install-tap"></span></b></div>
+              </div>
+            </div>
+          </div>
+          <h3><span>03</span> Start installation</h3>
+          <p>Check the app name and tap <b>Install</b> or <b>Update</b>. If installation finishes without a
+            scan prompt, tap <b>Open</b>.</p>
+        </li>
+        <li class="step">
+          <div class="install-screen" aria-hidden="true">
+            <div class="install-phone">
+              <div class="install-prompt install-scan">
+                <strong>Google Play Protect</strong>
+                Scan this app?
+                <span class="scan-choice">Scan app<span class="install-tap"></span></span>
+                <span class="scan-skip">Install without scanning</span>
+              </div>
+            </div>
+          </div>
+          <h3><span>04</span> Choose a scan option</h3>
+          <p>If Play Protect offers an optional scan, tap <b>Scan app</b> (recommended) or
+            <b>Install without scanning</b> if available. Skipping the scan means you won’t get a safety
+            result before installation. Once installed, tap <b>Open</b>.</p>
+        </li>
+      </ol>
     </details>
 
     <div class="note">
@@ -561,6 +632,39 @@
       : null;
   </script>
   <div id="notif-toast" class="toast-msg" role="status" aria-live="polite"></div>
+  <template id="qr-trigger">
+    <button class="qr-trigger" type="button">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
+      </svg>
+    </button>
+  </template>
+  <template id="download-options">
+    <div class="download-options" popover>
+      <button type="button" aria-haspopup="dialog" aria-controls="qr-dialog">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 13v4h3v4m4-8v4m-1 3h2m-9 1h1"/>
+        </svg>
+        QR code
+      </button>
+      <a>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 4v16M4 12h16"/>
+        </svg>
+        Add to ObtainX
+      </a>
+    </div>
+  </template>
+  <dialog id="qr-dialog" aria-labelledby="qr-title" aria-describedby="qr-help">
+    <form method="dialog"><button class="qr-close" aria-label="Close QR code">&times;</button></form>
+    <h2 id="qr-title"></h2>
+    <p id="qr-help">Scan with your phone’s camera to download the APK.</p>
+    <canvas id="qr-image" role="img" aria-label="APK download QR code"></canvas>
+    <p id="qr-file"></p>
+    <input id="qr-link" readonly hidden aria-label="APK download link">
+    <button type="button" id="qr-copy" aria-live="polite">Copy link</button>
+  </dialog>
+  <script src="./assets/vendor/qrcode.min.js"></script>
   <script src="./assets/script.js"></script>
 </body>
 
