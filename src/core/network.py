@@ -99,7 +99,7 @@ class NetworkManager:
     def _solve_challenge(self, url: str) -> bool:
         with self._solver_mu:
             try:
-                resp = requests.get(f"{_SOLVER_URL}/cookies", params={"url": url}, timeout=60)
+                resp = requests.get(f"{_SOLVER_URL}/cookies", params={"url": url}, timeout=30)
                 if resp.status_code == 500:
                     category = "Unknown solver error"
                     try:
