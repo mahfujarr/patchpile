@@ -91,13 +91,15 @@ def _resolve_version(entry: AppEntry, patcher: PatcherCLI, list_patches: str, pk
         wpr(f"Version '{version}' was not listed for '{entry.table}', enabling force mode (-f)")
     return version, vcode, force
 
-def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrapers: dict[str, BaseScraper], dl_from: str, failed_sources: set[str], version_code: str | None = None) -> DownloadResult:
+def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrapers: dict[str, BaseScraper], dl_from: str, failed_sources: set[str], version_code: str | None = None, *, only_source: str | None = None) -> DownloadResult:
     arch_f = arch.replace(" ", "")
     version_f = version.replace(" ", "").lstrip("v")
     # Don't reuse an unpinned APK or a build selected for another DPI.
     variant = ""
-    if entry.dpi or version_code:
+    if entry.dpi or version_code or only_source:
         key = f"{entry.dpi.lower().replace(' ', '')}:{version_code or ''}"
+        if only_source:
+            key = f"{key}:{only_source}"
         variant = "-" + hashlib.sha256(key.encode()).hexdigest()[:16]
     base_name = f"{pkg_name}-v{version_f}-{arch_f}{variant}.apk"
     stock_apk = TEMP_DIR / base_name
@@ -108,9 +110,12 @@ def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrap
     if stock_apkm.exists():
         return DownloadResult(path=stock_apkm, is_bundle=True)
 
-    ordered_sources = [dl_from] + [src for src in entry.dl_urls if src != dl_from]
+    ordered_sources = [only_source] if only_source else [dl_from] + [src for src in entry.dl_urls if src != dl_from]
+    retry_apkmirror = version_code is not None and "apkmirror" in failed_sources
     for src in ordered_sources:
-        if src in failed_sources:
+        if src == "apkmirror" and retry_apkmirror:
+            pr(f"Retrying '{entry.table}' on APKMirror with versionCode '{version_code}'")
+        elif src in failed_sources:
             continue
 
         url = entry.dl_urls[src]
@@ -185,18 +190,18 @@ def _build_single(entry: AppEntry, arch: str, label: str, net: NetworkManager, p
         try:
             apk_output = _apply_patch(entry, arch, version, force, patcher, list_patches, dl_result)
         except PatcherError as exc:
-            if not vcode and (matches := re.findall(r"\(version code ([^)]+)\)", str(exc))):
-                if vcodes := re.findall(r"\d+", matches[-1]):
-                    chosen_vcode = vcodes[-1]
-                    pr(f"Retrying '{label}' with supported versionCode '{chosen_vcode}'...")
-                    dl_result.path.unlink(missing_ok=True)
-                    dl_result = _download_apk(entry, version, arch, pkg_name, scrapers, dl_from, failed_sources, version_code=chosen_vcode)
-                    _verify_sig(dl_result, pkg_name, patcher, label, entry.skip_sigcheck, strict_sigcheck)
-                    apk_output = _apply_patch(entry, arch, version, force, patcher, list_patches, dl_result)
-                else:
-                    raise
-            else:
+            matches = re.findall(r"\(version code ([^)]+)\)", str(exc))
+            codes = re.findall(r"\d+", matches[-1]) if matches else []
+            if not codes or codes[-1] == vcode or "apkmirror" not in scrapers:
                 raise
+            chosen_vcode = codes[-1]
+            pr(f"Retrying '{label}' on APKMirror with supported versionCode '{chosen_vcode}'...")
+            dl_result = _download_apk(
+                entry, version, arch, pkg_name, scrapers, dl_from, failed_sources,
+                version_code=chosen_vcode, only_source="apkmirror",
+            )
+            _verify_sig(dl_result, pkg_name, patcher, label, entry.skip_sigcheck, strict_sigcheck)
+            apk_output = _apply_patch(entry, arch, version, force, patcher, list_patches, dl_result)
         pr(f"Built {label}: '{apk_output}'")
         github_asset_name = re.sub(r"\.+", ".", re.sub(r"[^a-zA-Z0-9@+\-_.]", ".", apk_output.name))
         ver_str = f"[`{version}`](https://github.com/{os.getenv('GITHUB_REPOSITORY')}/releases/download/{{TAG}}/{github_asset_name})" if IS_GITHUB else f"`{version}`"

@@ -121,8 +121,8 @@ class APKMirrorScraper(BaseScraper):
 
     @override
     def fetch_metadata(self, url: str) -> AppMetadata:
-        resp_html = self.net.get(url)
         self._category = url.rstrip("/").rpartition("/")[2]
+        resp_html = self.net.get(url)
         m = re.search(r"play\.google\.com/store/apps/details\?id=([\w.]+)", resp_html)
         if not m:
             raise APKMirrorError("Package name not found")
