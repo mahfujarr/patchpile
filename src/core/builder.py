@@ -124,7 +124,8 @@ def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrap
         try:
             if src == "uptodown" and scrapers[src].cached_metadata(url).pkg_name != pkg_name:
                 raise ScraperError(f"Uptodown package does not match {pkg_name}")
-            return scrapers[src].download(url, version, stock_apk, arch, entry.dpi, version_code=version_code)
+            source_version_code = None if src == "uptodown" else version_code
+            return scrapers[src].download(url, version, stock_apk, arch, entry.dpi, version_code=source_version_code)
         except (NetworkError, ScraperError) as exc:
             epr(f"Failed to fetch '{entry.table}' from '{src}' (version='{version}', arch='{arch}'): {exc}")
     raise BuilderError("Stock APK not found")
