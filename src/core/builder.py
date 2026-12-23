@@ -111,15 +111,16 @@ def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrap
         return DownloadResult(path=stock_apkm, is_bundle=True)
 
     ordered_sources = [only_source] if only_source else [dl_from] + [src for src in entry.dl_urls if src != dl_from]
-    retry_apkmirror = version_code is not None and "apkmirror" in failed_sources
+    if version_code is not None and "apkmirror" in ordered_sources:
+        ordered_sources.remove("apkmirror")
+        ordered_sources.insert(0, "apkmirror")
     for src in ordered_sources:
-        if src == "apkmirror" and retry_apkmirror:
-            pr(f"Retrying '{entry.table}' on APKMirror with versionCode '{version_code}'")
-        elif src in failed_sources:
+        if src in failed_sources and not (src == "apkmirror" and version_code is not None):
             continue
 
         url = entry.dl_urls[src]
-        pr(f"Downloading '{entry.table}' from '{src}'")
+        code_label = f" with versionCode '{version_code}'" if version_code is not None else ""
+        pr(f"Downloading '{entry.table}' from '{src}'{code_label}")
         try:
             if src == "uptodown" and scrapers[src].cached_metadata(url).pkg_name != pkg_name:
                 raise ScraperError(f"Uptodown package does not match {pkg_name}")
