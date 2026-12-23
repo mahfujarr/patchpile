@@ -8,3 +8,4 @@ version = "auto"
 [Facebook]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/facebook-2/facebook/"
 uptodown-dlurl = "https://facebook.en.uptodown.com/android"
+github-dlurl = "https://github.com/mahfujarr/patchpile-stock-apk/releases/tag/Facebook"

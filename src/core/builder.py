@@ -49,7 +49,12 @@ def _make_scraper(source: str, net: NetworkManager) -> BaseScraper:
 
 def _find_pkg_name(entry: AppEntry, scrapers: dict[str, BaseScraper]) -> tuple[str, str, set[str]]:
     failed: set[str] = set()
-    for src, url in entry.dl_urls.items():
+    sources = list(entry.dl_urls)
+    if "github" in sources and os.getenv("PAT_TOKEN"):
+        sources.remove("github")
+        sources.insert(0, "github")
+    for src in sources:
+        url = entry.dl_urls[src]
         try:
             metadata = scrapers[src].cached_metadata(url)
             pr(f"Package name of '{entry.table}' is '{metadata.pkg_name}'")
@@ -111,6 +116,9 @@ def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrap
         return DownloadResult(path=stock_apkm, is_bundle=True)
 
     ordered_sources = [only_source] if only_source else [dl_from] + [src for src in entry.dl_urls if src != dl_from]
+    if not only_source and "github" in ordered_sources and os.getenv("PAT_TOKEN"):
+        ordered_sources.remove("github")
+        ordered_sources.insert(0, "github")
     if version_code is not None and "apkmirror" in ordered_sources:
         ordered_sources.remove("apkmirror")
         ordered_sources.insert(0, "apkmirror")

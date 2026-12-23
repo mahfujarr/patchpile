@@ -80,7 +80,7 @@ class NetworkManager:
         self._use_solver = use_solver
         self.download_parts = download_parts
         self.session = requests.Session(impersonate="chrome150")
-        token = os.getenv("GITHUB_TOKEN")
+        token = os.getenv("PAT_TOKEN") or os.getenv("GITHUB_TOKEN")
         self._gh_headers: dict[str, str] = {"Authorization": f"token {token}"} if token else {}
         self._domain_locks: dict[str, threading.Lock] = {}
         self._domain_mu = threading.Lock()

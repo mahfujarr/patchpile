@@ -43,8 +43,14 @@ class GitHubScraper(BaseScraper):
         except ResourceNotFoundError:
             raise GitHubReleasesError(f"Release tag '{tag}' not found in '{owner}/{repo}'") from None
 
-        pkg_name = release.get("name") or tag
         self._assets = release.get("assets", [])
+        pkg_name = release.get("name") or tag
+        # Stock APK releases may be named after the app (e.g. ``Facebook``),
+        # while assets carry the package name (``com.facebook.katana-v...``).
+        package_assets = [str(a.get("name", "")) for a in self._assets]
+        package_match = next((re.match(r"^(.+?)-v\d", name) for name in package_assets if name.endswith((".apk", ".apkm"))), None)
+        if package_match:
+            pkg_name = package_match.group(1)
         prefix = f"{pkg_name}-"
         seen: dict[str, None] = {}
         for asset in self._assets:
@@ -84,5 +90,8 @@ class GitHubScraper(BaseScraper):
 
         is_bundle = asset["name"].endswith(".apkm")
         out_path = dest.with_suffix(".apkm") if is_bundle else dest
-        self.net.download(asset["browser_download_url"], out_path, headers=self.net.gh_headers | {"Accept": "application/octet-stream"})
+        # Use the authenticated API asset endpoint.  browser_download_url can
+        # return 404 for assets in a private repository.
+        asset_url = asset.get("url") or asset["browser_download_url"]
+        self.net.download(asset_url, out_path, headers=self.net.gh_headers | {"Accept": "application/octet-stream"})
         return DownloadResult(path=out_path, is_bundle=is_bundle)
