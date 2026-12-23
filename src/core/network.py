@@ -86,6 +86,7 @@ class NetworkManager:
         self._domain_mu = threading.Lock()
         self._dest_locks: dict[Path, threading.Lock] = {}
         self._dest_mu = threading.Lock()
+        self._solver_mu = threading.Lock()
 
     def _reset_session(self) -> None:
         self.session.close()
@@ -96,59 +97,55 @@ class NetworkManager:
         return self._gh_headers
 
     def _solve_challenge(self, url: str) -> bool:
-        self._reset_session()
-        try:
-            resp = requests.get(f"{_SOLVER_URL}/cookies", params={"url": url}, timeout=60)
-            if resp.status_code == 500:
-                # Only log known categories. The response may contain sensitive data.
-                category = "Unknown solver error"
-                try:
-                    payload = cast(dict[str, object], resp.json())
-                except ValueError:
-                    category = "Invalid JSON response"
-                else:
-                    detail = payload.get("detail") if isinstance(payload, dict) else None
-                    if detail == "Failed to bypass Cloudflare protection":
-                        category = "Challenge unresolved"
-                    elif detail == "Internal server error":
-                        category = "Internal server error"
-                epr(f"Challenge solver returned HTTP 500 ({category}) for {urlparse(url).hostname}")
+        with self._solver_mu:
+            try:
+                resp = requests.get(f"{_SOLVER_URL}/cookies", params={"url": url}, timeout=60)
+                if resp.status_code == 500:
+                    category = "Unknown solver error"
+                    try:
+                        payload = cast(dict[str, object], resp.json())
+                    except ValueError:
+                        category = "Invalid JSON response"
+                    else:
+                        detail = payload.get("detail") if isinstance(payload, dict) else None
+                        if detail == "Failed to bypass Cloudflare protection":
+                            category = "Challenge unresolved"
+                        elif detail == "Internal server error":
+                            category = "Internal server error"
+                    epr(f"Challenge solver returned HTTP 500 ({category}) for {urlparse(url).hostname}")
+                    return False
+                if resp.status_code != 200:
+                    epr(f"Challenge solver returned HTTP {resp.status_code} for {url}")
+                    return False
+
+                data = cast(dict[str, Any], resp.json())
+                cookies = data.get("cookies", {})
+                user_agent = data.get("user_agent")
+                usable_cookies: dict[str, str] = {}
+                if isinstance(cookies, dict):
+                    for k, v in cast(dict[str, str], cookies).items():
+                        if k and isinstance(v, str) and v:
+                            usable_cookies[k] = v
+                elif isinstance(cookies, list):
+                    for item in cast(list[object], cookies):
+                        if not isinstance(item, dict):
+                            continue
+                        cookie = cast(dict[str, object], item)
+                        name, value = cookie.get("name"), cookie.get("value")
+                        if isinstance(name, str) and name and isinstance(value, str) and value:
+                            usable_cookies[name] = value
+
+                if not usable_cookies:
+                    epr(f"Challenge solver returned no usable cookies for {url}")
+                    return False
+                for name, value in usable_cookies.items():
+                    self.session.cookies.set(name, value)
+                if isinstance(user_agent, str) and user_agent:
+                    self.session.headers["User-Agent"] = user_agent
+                return True
+            except Exception as exc:
+                epr(f"Challenge solver error for {url}: {exc}")
                 return False
-            if resp.status_code != 200:
-                epr(f"Challenge solver returned HTTP {resp.status_code} for {url}")
-                return False
-
-            resp_any: Any = resp
-            data = cast(dict[str, Any], resp_any.json())
-            cookies = data.get("cookies", {})
-            user_agent = data.get("user_agent")
-            usable_cookies: dict[str, str] = {}
-            if isinstance(cookies, dict):
-                for k, v in cast(dict[str, str], cookies).items():
-                    if k and isinstance(v, str) and v:
-                        usable_cookies[k] = v
-            elif isinstance(cookies, list):
-                for item in cast(list[object], cookies):
-                    if not isinstance(item, dict):
-                        continue
-                    cookie = cast(dict[str, object], item)
-                    name, value = cookie.get("name"), cookie.get("value")
-                    if isinstance(name, str) and name and isinstance(value, str) and value:
-                        usable_cookies[name] = value
-
-            if not usable_cookies:
-                epr(f"Challenge solver returned no usable cookies for {url}")
-                return False
-
-            for name, value in usable_cookies.items():
-                self.session.cookies.set(name, value)
-
-            if user_agent:
-                self.session.headers["User-Agent"] = user_agent
-            return True
-        except Exception as exc:
-            epr(f"Challenge solver error for {url}: {exc}")
-            return False
 
     def _retry_challenge(self, url: str, attempt: int) -> None:
         if not self._use_solver:
@@ -169,7 +166,7 @@ class NetworkManager:
             try:
                 with _get_lock(self._domain_locks, self._domain_mu, netloc):
                     time.sleep(0.5)
-                    resp = self.session.get(url, timeout=(5, 10), allow_redirects=True, headers=headers, verify=True)
+                    resp = self.session.get(url, timeout=(5, 30), allow_redirects=True, headers=headers, verify=True)
 
                 if _is_challenge(resp):
                     self._retry_challenge(url, attempt)

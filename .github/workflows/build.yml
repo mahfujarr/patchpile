@@ -372,6 +372,8 @@ jobs:
             --repo "$REPOSITORY" \
             --output assets/releases.json
 
+          uv run python -c 'import json, pathlib; p=pathlib.Path("assets/releases.json"); d=json.loads(p.read_text()); assert isinstance(d.get("generated_at"), str); assert isinstance(d.get("repos"), dict); assert isinstance(d.get("actions"), dict); assert isinstance(d["actions"].get("last_sync"), (str, type(None)))'
+
           git add assets/releases.json
 
           if git diff --cached --quiet; then

@@ -953,21 +953,10 @@ function showToast(message, duration = 4500) {
     const el = document.getElementById("last-sync-date");
 
     try {
-      const res = await fetch(
-        "https://api.github.com/repos/mahfujarr/patchpile/actions/workflows/ci.yml/runs?per_page=5",
-        { cache: "no-store" },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const latestRun = data?.workflow_runs?.find((run) => run.run_started_at);
-      if (!showLastCheck(latestRun?.run_started_at)) throw new Error("No started CI runs found");
+      const manifest = await getLocalManifest();
+      if (showLastCheck(manifest?.actions?.last_sync)) return;
+      throw new Error("Manifest has no CI timestamp");
     } catch {
-      try {
-        const manifest = await getLocalManifest();
-        if (showLastCheck(manifest?.actions?.last_sync)) return;
-      } catch {
-        // Keep the last known check time if the manifest is unavailable.
-      }
       if (el && lastKnownCiRun === null) el.textContent = "see GitHub";
     } finally {
       isFetchingCiRun = false;
