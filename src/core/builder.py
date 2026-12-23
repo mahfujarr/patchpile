@@ -119,7 +119,7 @@ def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrap
     if not only_source and "github" in ordered_sources and os.getenv("PAT_TOKEN"):
         ordered_sources.remove("github")
         ordered_sources.insert(0, "github")
-    if version_code is not None and "apkmirror" in ordered_sources:
+    if version_code is not None and "apkmirror" in ordered_sources and not ("github" in ordered_sources and os.getenv("PAT_TOKEN")):
         ordered_sources.remove("apkmirror")
         ordered_sources.insert(0, "apkmirror")
     for src in ordered_sources:
