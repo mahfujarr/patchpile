@@ -1,7 +1,7 @@
 brand = "gphotos"
 enabled = true
-version = "latest"
-track-apk = true
+version = "exp"
+track-apk = false
 
 [patches]
 "github:Akash-Sriram/morphe-google-photos" = { version = "dev" }

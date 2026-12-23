@@ -1,4 +1,5 @@
 strict-sigcheck = false
-download-parts = 4
+download-parts = 1
+#parallel-jobs = 1
 cli-version = "dev"
 arch = "arm64-v8a"
