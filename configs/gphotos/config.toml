@@ -4,7 +4,7 @@ version = "exp"
 track-apk = false
 
 [patches]
-"github:Akash-Sriram/morphe-google-photos" = { version = "dev" }
+"github:mahfujarr/morphe-google-photos" = []
 
 [GPhotos]
 app-name = "Google Photos"
