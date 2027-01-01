@@ -11,4 +11,4 @@ app-name = "Google Photos"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/photos/"
 uptodown-dlurl = "https://google-photos.en.uptodown.com/android"
 #changelog-keywords = ["photos", "gphotos", "Google Photos"]
-patcher-args = '-e "Custom branding" -Oapp-name="\"Photos\""'
+patcher-args = '-e "Custom branding" -Oapp-name="\"Photos\"" -e "Auto-download AI models" -Obypass-auto-download="true"'
